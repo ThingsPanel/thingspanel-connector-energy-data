@@ -1,11 +1,11 @@
-name: Build verified P014 candidate image
+name: Build Apache-scoped P014 candidate image
 on:
   workflow_dispatch:
 permissions:
   contents: read
   packages: write
 concurrency:
-  group: energy-data-candidate-d730507
+  group: energy-data-candidate-58c3955
   cancel-in-progress: false
 jobs:
   candidate:
@@ -14,9 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          # Exact source proven by P014 v1.4.10 CI 52158995588. Workflows only
-          # differ on the latest main; build the accepted source itself.
-          ref: d73050752f4c011fc3ea853e8542fb5e048d4060
+          # Exact Apache-scoped candidate source. Independent platform CI 52190189367
+          # must pass before release; this build itself is not acceptance.
+          ref: 58c39557544bb83c027e12c3d0f9eb86ead6a247
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
@@ -36,7 +36,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/thingspanel/thingspanel-connector-energy-data:candidate-d730507
+          tags: ghcr.io/thingspanel/thingspanel-connector-energy-data:candidate-58c3955
           provenance: false
           sbom: false
       - name: Verify actual registry manifest and capture digest
