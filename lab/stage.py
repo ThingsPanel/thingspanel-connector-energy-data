@@ -71,19 +71,25 @@ def prepare(run_id):
     os.chmod(state/"server.key",0o444);os.chmod(state/"server.crt",0o444)
     ctx=runroot/"trust-build";ctx.mkdir(mode=0o700)
     (ctx/"lab-ca.crt").write_bytes((cert/"ca.crt").read_bytes())
-    (ctx/"Dockerfile").write_text(f"FROM {base_tag}\nUSER root\nCOPY lab-ca.crt /usr/local/share/ca-certificates/tp819-p014.crt\nRUN update-ca-certificates\nUSER 10001\n")
-    for tag, dockerfile in [(base_tag,"Dockerfile"),(sim_tag,"lab/Dockerfile.sim")]:
-        run("docker","build","--platform","linux/arm64","--label",LABEL,"--label",PLUGIN_LABEL,
-            "-f",dockerfile,"-t",tag,".",timeout=900)
-    run("docker","build","--platform","linux/arm64","--label",LABEL,"--label",PLUGIN_LABEL,
-        "-t",conn_tag,ctx,timeout=900)
+    # Fast local native cross-build with the same alpine runtime as Dockerfile.
+    # Agent only accepts images with no OCI Config.Labels/Volumes/OnBuild.
+    # Keep run labels on the holder/fixture containers, not images.
+    env={**os.environ,"GOOS":"linux","GOARCH":"arm64","CGO_ENABLED":"0"}
+    for pkg,out in [(".",ctx/"app"),("./lab/simulator",ctx/"sim")]:
+        subprocess.run(["go","build","-trimpath","-ldflags=-s -w","-o",str(out),pkg],cwd=ROOT,env=env,check=True,timeout=300)
+    (ctx/"Dockerfile").write_text("FROM alpine:3.20\nCOPY app /app\nCOPY lab-ca.crt /tmp/lab-ca.crt\nRUN cat /tmp/lab-ca.crt >> /etc/ssl/certs/ca-certificates.crt && rm /tmp/lab-ca.crt && adduser -D -H -u 10001 app\nUSER 10001\nEXPOSE 9001\nENTRYPOINT [\"/app\"]\n")
+    (ctx/"Dockerfile.sim").write_text("FROM alpine:3.20\nCOPY sim /sim\nUSER 10001\nEXPOSE 18443\nENTRYPOINT [\"/sim\"]\n")
+    for tag,df in [(conn_tag,"Dockerfile"),(sim_tag,"Dockerfile.sim")]:
+        run("docker","build","--platform","linux/arm64","-f",ctx/df,"-t",tag,ctx,timeout=300)
     conn=json.loads(run("docker","image","inspect",conn_tag))[0]
     imsim=json.loads(run("docker","image","inspect",sim_tag))[0]
     for image in (conn,imsim):
         assert image["Os"]=="linux" and image["Architecture"]=="arm64"
-        assert image["Config"]["Labels"].get("tp819.lab")==PROJECT
+        assert not image["Config"].get("Labels") and not image["Config"].get("Volumes") and not image["Config"].get("OnBuild")
         assert re.fullmatch(r"sha256:[a-f0-9]{64}",image["Id"])
     assert_lab()
+    holder=f"{PROJECT}-p014-holder-{run_id}"
+    run("docker","create","--name",holder,"--label",LABEL,"--label",PLUGIN_LABEL,"--label",f"tp819.run={run_id}","--network","none",conn_tag)
     run("docker","run","-d","--pull=never","--name",sim,"--label",LABEL,"--label",PLUGIN_LABEL,
         "--label",f"tp819.run={run_id}","--network",NETWORK,"--ip",addr,"--cap-drop=ALL",
         "--security-opt=no-new-privileges","--read-only","--restart=no",
@@ -101,7 +107,7 @@ def prepare(run_id):
          "SERVICE_SYNC_INTERVAL":"5s","ENERGY_DATA_ALLOWED_CIDRS":addr+"/32"}
     e["env"]=[f"{k}={v}" for k,v in env.items()]
     atomic(runroot/"entry.json",e)
-    atomic(runroot/"stage.json",{**start,"simulator_ip":addr,"local_image_id":conn["Id"],
+    atomic(runroot/"stage.json",{**start,"image_holder":holder,"simulator_ip":addr,"local_image_id":conn["Id"],
                                "local_sim_image_id":imsim["Id"],"plugin_id":e["id"],
                                "version":e["version"],"entry_sha256":hashlib.sha256((runroot/"entry.json").read_bytes()).hexdigest(),
                                "network":NETWORK})
