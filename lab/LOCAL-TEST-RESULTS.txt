@@ -1,0 +1,12 @@
+Local smoke (no Docker/ThingsPanel):
+python3 lab/test_local.py exit 0 (macOS Go production HTTP-client/decoder with test-only explicit CA; untrusted CA rejected)
+PASS tariff baseline: EUR/kWh [0, -0.05, 0.12]
+PASS carbon baseline: gCO2e/kWh [200, 150, 210]
+PASS solar baseline: W [500, 1500, 2100]
+PASS actual baseline: gCO2/kWh [180, 200]
+PASS tariff recovery: EUR/kWh [-0.125, 0.08, 0.12]
+PASS carbon recovery: gCO2e/kWh [210, 160, 220]
+PASS solar recovery: W [750, 1600, 2200]
+PASS actual recovery: gCO2/kWh [181, 201]
+PASS synthetic TLS fixture, CA restriction, production decoder; platform not accepted yet.
+Python syntax stage/verify pass; go test ./... pass (existing production tests; fixture smoke has independent test-only helper).

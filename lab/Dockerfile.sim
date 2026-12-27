@@ -1,0 +1,9 @@
+FROM golang:1.22-alpine AS build
+WORKDIR /src
+COPY lab/simulator/main.go .
+RUN CGO_ENABLED=0 go build -trimpath -o /sim main.go
+FROM alpine:3.20
+USER 10001
+COPY --from=build /sim /sim
+EXPOSE 18443
+ENTRYPOINT ["/sim"]
