@@ -1,23 +1,25 @@
-# Repository licensing status
+# License scope — TP-819-v2 P014
 
-The Apache License 2.0 reproduced in LICENSE preserves the original license of
-the reused/adapted first-party HTTP Poll Connector material (P001), including
-its CI harness and SDK lifecycle/HTTP guard/reconciliation portions. NOTICE
-identifies the upstream revisions and modifications. The SDK's own affirmative
-grant for the exact pinned v1.1.0 source revision is reproduced under licenses/;
-it does not grant rights in separate plugins. External dependencies keep their
-original licenses and notices.
+With the ThingsPanel owner's express authorization of 2026-12-28, the
+ThingsPanel-owned, first-party **free base connector implementation** for
+Independent energy-data service; free base code, provider adapters and synthetic normalization/fixture tests. is licensed under the Apache License, Version 2.0 (LICENSE).
+It includes first-party portions of the previously accepted source revision
+`d73050752f4c011fc3ea853e8542fb5e048d4060`, subsequent first-party changes through this authorization,
+and first-party build, test, CI harness, synthetic fixtures and documentation
+in this repository. No unrelated repositories or future separately licensed
+materials are included.
 
-Public source work is authorized by the project owner. The license designation
-for newly authored P014-specific portions, including energy-series
-normalization/fixtures and provider configuration work, is pending explicit
-owner confirmation. This scope statement neither rescinds any existing grant nor
-claims a new blanket license for entire P014 application. No general release or
-distribution of plugin images or resource-center listing is implied.
+This scope does not modify any separate third-party rights or grant rights
+in supplier systems, service data, device firmware or proprietary interfaces.
+All reference/dependency copyright and license notices under `licenses/`
+retain their original terms; see NOTICE and individual files. The SDK's
+separate affirmative Apache-2.0 grant for exact v1.1.0 revision
+fa39f24ea7bdcbe781029ec515713e7804250134 is reproduced in the existing
+SDK notice files; no new rights in the SDK are granted by this repository.
 
-The provider configs are independent mappings of publicly documented interface
-facts and fixtures labeled synthetic. No restricted source implementation or
-live provider data is included. For actual use of external services, provider
-rights, local regulation, credentials, fees and fair-use restrictions apply
-separately. Do not infer supplier support or redistribution rights from this
-repository.
+Paid candidates, sponsor-only code, unresolved rights/frozen items, protected
+third-party implementation and live external service data are excluded. No
+vendor API access, fee waiver, real-device compatibility or marketplace
+approval is implied. Provider-specific usage and redistribution restrictions
+apply independently to actual network/data access. Historical test evidence
+at older revisions remains unchanged; new image requires new platform evidence.
