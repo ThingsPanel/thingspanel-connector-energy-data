@@ -9,6 +9,14 @@ Changes include provider-series configuration, period normalization, explicit
 timezone and unit conversion, caching and fail-closed interval telemetry.
 
 Third-party libraries retain their notices under licenses/. The ThingsPanel
-device-connector-sdk-go v1.1.0 pinned module archive does not contain a LICENSE
-file. This repository does not relicense the SDK; project owner must confirm
-authorization separately before publishing any binary/container bundling it.
+device-connector-sdk-go v1.1.0 pinned module archive did not contain a LICENSE
+file. The SDK's rights holder published an affirmative grant covering exact
+v1.1.0 fa39f24ea7bdcbe781029ec515713e7804250134 in SDK PR #1,
+head b9d144ebf337200717dd606f10512f69ebc5607b (open as of 2026-12-28).
+Exact grant files are copied under licenses/ThingsPanel-SDK-LICENSE and
+licenses/ThingsPanel-SDK-LICENSE_SCOPE.md; this repo does not relicense the SDK.
+Go 1.22 library copyright and patent notices are copied under licenses/.
+P001-derived portions retain Apache-2.0. The new P014 first-party material's
+external license designation is pending; see LICENSE_SCOPE.md.
+
+Independent Linux CI setup and API helpers under ci/v1410 and .github/workflows/acceptance-v1410.yml are adapted from the Apache-2.0 first-party P001 repository, commit 52aa13546897acd528160031407b09bba4eeceae. Modifications: independent P014 catalogue and fixture TLS trust, four normalized-series profiles, and explicit binding/current/history/online/unbind gates.

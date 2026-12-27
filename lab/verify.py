@@ -221,6 +221,7 @@ class Trial:
         pc=json.loads(d["protocol_config"])
         assert pc["remote_id"]==remote_for(k,self.runid)
         n=d["device_number"]
+        assert pc["device_number"]==n, "connector must supply exact external discovery identity"
         own["remote_id"]=number_for(k,self.ip,self.runid)
         self.evidence.setdefault("discovery",{})[k]=dict(device_number=n,remote_id=pc["remote_id"],passed=True)
         # The v1.4.10 lab may mandate a device_config id; use only a newly created per-run config.
@@ -232,7 +233,6 @@ class Trial:
         dc=wait("created device config",lambda:one_match(rows(self.t("device_config",params={"page":1,"page_size":100,"name":config_name})),"name",config_name))
         own["config_id"]=cid=ident(dc["id"]);own["config_name"]=config_name
         self.save()
-        pc["device_number"]=n
         self.t("device/service/access/batch",body={"service_access_id":aid,
             "device_list":[{"device_name":name,"device_number":n,"device_config_id":cid,
                             "protocol_config":json.dumps(pc,separators=(",",":"))}]})
@@ -341,7 +341,7 @@ class Trial:
         did=own["device_id"]
         row=one_match(self.devices(own["access_id"]),"id",did)
         if row is not None:
-            assert row.get("name")==own["name"] and row.get("device_number")==own["remote_id"],"cleanup scope mismatch"
+            assert row.get("name")==own["name"] and row.get("id")==did,"cleanup scope mismatch"
             self.t("device/"+did,method="DELETE")
         wait("owned device deleted",lambda:not one_match(self.devices(own["access_id"]),"id",did))
         own["device_deleted"]=True

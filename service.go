@@ -84,7 +84,7 @@ func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
 }
 func (h *handler) FormConfigFor(ctx context.Context, req sdk.FormConfigRequest) (sdk.FormConfig, error) {
 	if req.FormType == "CFG" {
-		return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "能源数据源绑定", "properties": map[string]any{"remote_id": map[string]any{"type": "string", "title": "远端设备标识"}}, "required": []string{"remote_id"}}}, nil
+		return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "能源数据源绑定", "properties": map[string]any{"remote_id": map[string]any{"type": "string", "title": "远端设备标识"}, "device_number": map[string]any{"type": "string", "title": "外部发现设备号", "readOnly": true}}, "required": []string{"remote_id"}}}, nil
 	}
 	return h.FormConfig(ctx)
 }
@@ -209,7 +209,10 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 		if s.Err != nil {
 			desc += "; mapping incomplete"
 		}
-		found = append(found, sdk.DiscoveredDevice{DeviceName: s.Name, DeviceNumber: deviceNumber(c, s.ID), Description: desc, ProtocolConfig: marshal(map[string]any{"remote_id": s.ID})})
+		// The v1.4.10 backend namespaces its stored device number. It compares
+		// the discovery result to protocol_config.device_number when reporting is_bind.
+		number := deviceNumber(c, s.ID)
+		found = append(found, sdk.DiscoveredDevice{DeviceName: s.Name, DeviceNumber: number, Description: desc, ProtocolConfig: marshal(map[string]any{"remote_id": s.ID, "device_number": number})})
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].DeviceNumber < found[j].DeviceNumber })
 	page, size := req.Page, req.PageSize

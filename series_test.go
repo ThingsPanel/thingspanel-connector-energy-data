@@ -309,6 +309,31 @@ func TestSDKFormDiscoveryReadOnly(t *testing.T) {
 	if !strings.Contains(result, c.SourceID) || !strings.Contains(result, "remote_id") || strings.Contains(result, "energy_config") {
 		t.Fatal("SDK discovery did not expose only bound identity", result)
 	}
+	// Compare exact discovery number to the opaque protocol_config field,
+	// matching the platform's serviceExternalDeviceNumber behavior.
+	voucher := marshal(cfgVoucher(c))
+	found, err := h.ListDevices(context.Background(), sdk.DeviceListRequest{Voucher: voucher, Page: 1, PageSize: 1})
+	if err != nil || len(found.List) != 1 {
+		t.Fatalf("discovery failed: %v", err)
+	}
+	d := found.List[0]
+	pc := parseMap(d.ProtocolConfig)
+	if d.DeviceNumber != deviceNumber(c, c.SourceID) || pc["device_number"] != d.DeviceNumber || pc["remote_id"] != c.SourceID || len(pc) != 2 {
+		t.Fatal("incorrect stable external discovery identity")
+	}
+	repeat, err := h.ListDevices(context.Background(), sdk.DeviceListRequest{Voucher: voucher})
+	if err != nil || len(repeat.List) != 1 || repeat.List[0].DeviceNumber != d.DeviceNumber {
+		t.Fatal("discovery number unstable on repeated discovery")
+	}
+	wire := decode(t, result).(map[string]any)
+	wireData, ok := wire["data"].(map[string]any)
+	if !ok {
+		t.Fatal("missing SDK discovery data")
+	}
+	wireItem := wireData["list"].([]any)[0].(map[string]any)
+	if wireItem["device_number"] != parseMap(wireItem["protocol_config"])["device_number"] {
+		t.Fatal("wire discovery returned mismatching external identity")
+	}
 	resp, e := http.Post(server.URL+"/api/v1/device/command", "application/json", strings.NewReader(`{"device_id":"id","command":{"set":1}}`))
 	if e != nil {
 		t.Fatal(e)
@@ -343,7 +368,7 @@ func TestMockPlatformReconcileFailureRecoveryAndUnbind(t *testing.T) {
 		defer mu.Unlock()
 		var devices []map[string]any
 		if present {
-			devices = append(devices, map[string]any{"id": "bound1", "protocol_config": map[string]any{"remote_id": c.SourceID, "energy_config": "must-not-override"}, "voucher": map[string]any{"username": token}})
+			devices = append(devices, map[string]any{"id": "bound1", "device_number": "svc-platform-assigned", "protocol_config": map[string]any{"remote_id": c.SourceID, "device_number": deviceNumber(c, c.SourceID), "energy_config": "must-not-override"}, "voucher": map[string]any{"username": token}})
 		}
 		cfg := c
 		cfg.InputUnit = metricUnit
@@ -375,6 +400,10 @@ func TestMockPlatformReconcileFailureRecoveryAndUnbind(t *testing.T) {
 	jobs := h.jobs()
 	if len(jobs) != 1 {
 		t.Fatal("binding not imported")
+	}
+	configs, _ := h.snapshot()
+	if configs["bound1"]["device_number"] != deviceNumber(c, c.SourceID) || configs["bound1"]["platform_device_number"] != "svc-platform-assigned" {
+		t.Fatal("reconcile conflated upstream and platform identities")
 	}
 	h.runJob(ctx, jobs[0])
 	if len(status) != 1 || !status[0] || tokens[0] != "device-a" {

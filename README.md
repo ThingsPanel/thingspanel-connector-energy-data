@@ -52,7 +52,7 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 
 采集成功：provider_id、source_id、metric、series_type、unit、source_timezone、fetched_at、interval_count、gap_count、series_json（含 UTC start/end/value 的紧凑 JSON 字符串）、has_current/has_next 和存在时的 current_value/current_valid_from/current_valid_to、next_value/next_valid_from/next_valid_to。observed_at 为采集时间，不是历史时段的物理观测时间。历史/未来序列作为区间数据传出，不修改平台已有历史遥测时间戳，不把预测标为实测。series_json 最大 64KiB，平台字符串长度和历史查询行为待验收。消费者必须核对 has_current 和 current_valid_to；在空档/过期后 current_value 不再上报，后端若保留旧字段不可将其当有效。空档只报告 gap_count，不创建虚构记录。失败只发送设备状态离线，不发送正常测量值。
 
-设备绑定/解绑、配置和凭据变更通过现有 ThingsPanel SDK v1.1.0 托管身份对账，实现每个绑定自己的 MQTT token；HTTP 来源凭据与平台身份独立。校验失败不保留错误配置，解绑后清理无引用缓存；网络访问按明确批准 CIDR 限制。不支持任何设备命令/写入。
+设备绑定/解绑、配置和凭据变更通过现有 ThingsPanel SDK v1.1.0 托管身份对账，实现每个绑定自己的 MQTT token；发现结果的 protocol_config 同时携带 remote_id 与原始 device_number，供 v1.4.10 平台判定绑定状态；平台命名空间设备号在运行对账中另存，不覆盖外部发现号。旧版已绑定且缺少原始号的记录需按平台授权流程更新绑定，不能以自动补假值声称读回已修复。HTTP 来源凭据与平台身份独立。校验失败不保留错误配置，解绑后清理无引用缓存；网络访问按明确批准 CIDR 限制。不支持任何设备命令/写入。
 
 ## 安装预备
 
@@ -63,4 +63,8 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 
 ## 来源与测试
 
-本项目复用 P001 第一方 SDK 生命周期、HTTP GET 安全守卫与绑定对账，不复制 evcc 受资助/冻结实现。NOTICE、LICENSE、licenses/ 保留授权与第三方通知；SDK 自身无 LICENSE，发布二进制/镜像前需项目所有者确认分发权。docs/dedup.md、docs/acceptance.md、docs/test-results.txt 记录查重、测试和边界。未运行真实第三方 API 或真机，未连接实际平台、推送或发布。
+本项目复用 P001 第一方 SDK 生命周期、HTTP GET 安全守卫与绑定对账，不复制 evcc 受资助/冻结实现。原 Apache-2.0 许可及第三方通知保留；SDK v1.1.0 历史归档虽无 LICENSE，官方 SDK PR #1 的明确追溯授权包含其确切提交，许可与范围原件已附在 licenses/。P014 新增代码的独立对外许可证仍待所有者确认，见 LICENSE_SCOPE.md；不能以 SDK 授权代替插件发布许可。docs/dedup.md、docs/acceptance.md、docs/test-results.txt 记录查重、测试和边界。未完成真实第三方 API、真机、端到端平台验收，也未正式发布镜像或资源中心。
+
+## 隔离 Linux 平台验收（待执行）
+
+见 [ci/v1410/README.md](ci/v1410/README.md)。仅手动 GitHub-hosted Ubuntu 运行，实际使用官方 v1.4.10 及原版 amd64 Agent；四种合成 HTTPS 能源区间经过正式 API 安装、发现/绑定、当前值、历史值、在线状态、解绑。CI 本地实验镜像仅添加临时合成源公共 CA，禁止推送或发布。
