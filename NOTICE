@@ -1,0 +1,14 @@
+ThingsPanel Energy Data Connector
+Copyright 2026 ThingsPanel contributors.
+
+Portions of the first-party HTTP lifecycle, reconciliation and network guards
+are adapted from ThingsPanel HTTP Poll Connector, P001, local commit
+d53c0b2a858669f2b4ae8e4d066ef29aecfa9727. Original and adapted code retain
+the Apache License 2.0 (LICENSE, upstream license commit f4f3976063b2b06ae1bd1d21d54797448921e5a3).
+Changes include provider-series configuration, period normalization, explicit
+timezone and unit conversion, caching and fail-closed interval telemetry.
+
+Third-party libraries retain their notices under licenses/. The ThingsPanel
+device-connector-sdk-go v1.1.0 pinned module archive does not contain a LICENSE
+file. This repository does not relicense the SDK; project owner must confirm
+authorization separately before publishing any binary/container bundling it.

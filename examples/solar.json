@@ -1,0 +1,25 @@
+{
+  "energy_config": {
+    "source_id": "fixture-solar",
+    "provider_id": "fixture-only",
+    "endpoint": "http://127.0.0.1:18081/api/solar",
+    "auth": {
+      "type": "none"
+    },
+    "interval_seconds": 300,
+    "timeout_seconds": 5,
+    "timezone": "Europe/Berlin",
+    "timestamp_mode": "rfc3339",
+    "metric": "power",
+    "series_type": "forecast",
+    "input_unit": "kW",
+    "records_path": "/periods",
+    "start_path": "/from",
+    "end_path": "/to",
+    "value_path": "/value",
+    "unit_path": "/unit",
+    "unit_value": "kW",
+    "success_path": "/status",
+    "success_value": "ok"
+  }
+}
