@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 )
@@ -93,13 +95,131 @@ func timeValue(v any, mode string, loc *time.Location) (time.Time, error) {
 	}
 	return matches[0].UTC(), nil
 }
+
+type limiterRecord struct {
+	next time.Time
+	gap  time.Duration
+}
+
+var processLimiter = struct {
+	mu     sync.Mutex
+	groups map[string]limiterRecord
+}{groups: map[string]limiterRecord{}}
+
+// Reserve before HTTP call, not after: regions and tenants sharing an API allowance are serialized.
+func reserveRate(c energyConfig, now time.Time) error {
+	if c.RateGroup == "" {
+		return nil
+	}
+	processLimiter.mu.Lock()
+	defer processLimiter.mu.Unlock()
+	if len(processLimiter.groups) >= 128 {
+		if _, ok := processLimiter.groups[c.RateGroup]; !ok {
+			for group, record := range processLimiter.groups {
+				if record.next.Add(time.Hour).Before(now) {
+					delete(processLimiter.groups, group)
+				}
+			}
+			if len(processLimiter.groups) >= 128 {
+				return errors.New("provider rate group capacity")
+			}
+		}
+	}
+	old := processLimiter.groups[c.RateGroup]
+	gap := time.Duration(c.MinRequestGapSeconds) * time.Second
+	if old.gap > gap {
+		gap = old.gap
+	}
+	if now.Before(old.next) {
+		return &pollError{reason: "shared provider rate limit", retryAfter: old.next.Sub(now)}
+	}
+	processLimiter.groups[c.RateGroup] = limiterRecord{next: now.Add(gap), gap: gap}
+	return nil
+}
+func extendRate(c energyConfig, now time.Time, after time.Duration) {
+	if c.RateGroup == "" || after <= 0 {
+		return
+	}
+	processLimiter.mu.Lock()
+	defer processLimiter.mu.Unlock()
+	rec := processLimiter.groups[c.RateGroup]
+	until := now.Add(after)
+	if until.After(rec.next) {
+		rec.next = until
+		processLimiter.groups[c.RateGroup] = rec
+	}
+}
+func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
+	u, err := url.Parse(c.Endpoint)
+	if err != nil {
+		return nil, errors.New("invalid endpoint")
+	}
+	if c.QueryWindow == nil {
+		return u, nil
+	}
+	timezone := c.Timezone
+	if c.MarketTimezone != "" {
+		timezone = c.MarketTimezone
+	}
+	loc, e := time.LoadLocation(timezone)
+	if e != nil {
+		return nil, errors.New("invalid window timezone")
+	}
+	local := now.In(loc)
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	start, end := midnight.AddDate(0, 0, c.QueryWindow.StartOffsetDays), midnight.AddDate(0, 0, c.QueryWindow.EndOffsetDays)
+	q := u.Query()
+	if c.QueryWindow.Mode == "local_date" {
+		q.Set("start", start.Format("2006-01-02"))
+		q.Set("end", end.Format("2006-01-02"))
+	} else {
+		q.Set("start", strconv.FormatInt(start.UnixMilli(), 10))
+		q.Set("end", strconv.FormatInt(end.UnixMilli(), 10))
+	}
+	u.RawQuery = q.Encode()
+	return u, nil
+}
 func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now time.Time) (*seriesData, error) {
-	u, _ := url.Parse(c.Endpoint)
-	doc, e := fetch(ctx, client, c, u, now)
+	u, e := endpointFor(c, now)
 	if e != nil {
 		return nil, e
 	}
+	if e = reserveRate(c, now); e != nil {
+		return nil, e
+	}
+	doc, e := fetch(ctx, client, c, u, now)
+	if e != nil {
+		var pe *pollError
+		if errors.As(e, &pe) {
+			extendRate(c, time.Now(), pe.retryAfter)
+		}
+		return nil, e
+	}
 	return normalize(c, doc, now)
+}
+func checkGuards(doc any, guards []responseGuard) error {
+	for _, g := range guards {
+		v, ok := lookup(doc, g.Path)
+		if !ok || v == nil {
+			return errors.New("response guard missing")
+		}
+		if g.Contains != "" {
+			s, ok := v.(string)
+			if !ok || !strings.Contains(s, g.Contains) {
+				return errors.New("response guard mismatch")
+			}
+			continue
+		}
+		actual, e := json.Marshal(v)
+		if e != nil {
+			return errors.New("response guard invalid")
+		}
+		expected := strings.TrimSpace(string(g.Equals))
+		if string(actual) != expected {
+			return errors.New("response guard mismatch")
+		}
+	}
+	return nil
 }
 func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 	if c.SuccessPath != "" {
@@ -109,12 +229,50 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 			return nil, errors.New("application response reported unsuccessful status")
 		}
 	}
-	val, ok := lookup(doc, c.RecordsPath)
-	if !ok {
-		return nil, errors.New("series records missing")
+	if e := checkGuards(doc, c.RootGuards); e != nil {
+		return nil, e
 	}
-	items, ok := val.([]any)
-	if !ok || len(items) == 0 || len(items) > maxIntervals {
+	var items []any
+	startPath, valuePath := c.StartPath, c.ValuePath
+	if c.RecordMode == "parallel_arrays" {
+		a, ok := lookup(doc, c.StartPath)
+		if !ok {
+			return nil, errors.New("timestamp array missing")
+		}
+		b, ok := lookup(doc, c.ValuePath)
+		if !ok {
+			return nil, errors.New("value array missing")
+		}
+		starts, ok := a.([]any)
+		if !ok {
+			return nil, errors.New("invalid timestamp array")
+		}
+		vals, ok := b.([]any)
+		if !ok || len(vals) != len(starts) || len(vals) > maxIntervals {
+			return nil, errors.New("parallel array count mismatch")
+		}
+		for i := range starts {
+			items = append(items, map[string]any{"start": starts[i], "value": vals[i]})
+		}
+		startPath, valuePath = "/start", "/value"
+	} else {
+		val, ok := lookup(doc, c.RecordsPath)
+		if !ok {
+			return nil, errors.New("series records missing")
+		}
+		if c.RecordMode == "object" {
+			if _, ok := val.(map[string]any); !ok {
+				return nil, errors.New("expected a single object record")
+			}
+			items = []any{val}
+		} else {
+			items, ok = val.([]any)
+			if !ok {
+				return nil, errors.New("invalid interval records array")
+			}
+		}
+	}
+	if len(items) == 0 || len(items) > maxIntervals {
 		return nil, errors.New("series must contain 1..512 interval records")
 	}
 	loc, e := time.LoadLocation(c.Timezone)
@@ -127,7 +285,10 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 	}
 	data := &seriesData{Fetched: now.UTC(), Unit: unit, Periods: make([]interval, 0, len(items))}
 	for i, item := range items {
-		raw, ok := lookup(item, c.StartPath)
+		if e := checkGuards(item, c.RecordGuards); e != nil {
+			return nil, fmt.Errorf("interval %d guard mismatch", i)
+		}
+		raw, ok := lookup(item, startPath)
 		if !ok {
 			return nil, fmt.Errorf("interval %d missing start", i)
 		}
@@ -161,7 +322,7 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 				return nil, fmt.Errorf("interval %d inconsistent source unit", i)
 			}
 		}
-		raw, ok = lookup(item, c.ValuePath)
+		raw, ok = lookup(item, valuePath)
 		n, valid := numeric(raw)
 		if !ok || !valid {
 			return nil, fmt.Errorf("interval %d missing or nonfinite value", i)
@@ -198,7 +359,35 @@ func (d *seriesData) sample(c energyConfig, now time.Time) (sample, string) {
 		return sample{ID: c.SourceID, Err: errors.New("invalid series")}, "invalid"
 	}
 	v := map[string]any{"provider_id": c.ProviderID, "source_id": c.SourceID, "metric": c.Metric, "series_type": c.SeriesType, "unit": d.Unit, "source_timezone": c.Timezone, "fetched_at": d.Fetched.Format(time.RFC3339Nano), "interval_count": len(d.Periods), "gap_count": d.Gaps, "series_json": string(body), "has_current": false, "has_next": false}
+	if c.Region != "" {
+		v["region"] = c.Region
+	}
+	if c.MarketTimezone != "" {
+		v["market_timezone"] = c.MarketTimezone
+	}
+	if c.Attribution != "" {
+		v["attribution"] = c.Attribution
+		v["data_changes"] = "Source periods normalized to UTC; values converted to canonical units; no interpolation"
+	}
+	if c.DataLicense != "" {
+		v["data_license"] = c.DataLicense
+	}
+	if c.DataSourceURL != "" {
+		v["data_source_url"] = c.DataSourceURL
+	}
 	var sel []string
+	if c.SeriesType == "actual" {
+		for i := len(d.Periods) - 1; i >= 0; i-- {
+			p := d.Periods[i]
+			if !p.End.After(now) {
+				v["latest_completed_value"] = p.Value
+				v["latest_completed_from"] = p.Start.Format(time.RFC3339Nano)
+				v["latest_completed_to"] = p.End.Format(time.RFC3339Nano)
+				sel = append(sel, "latest:"+p.Start.Format(time.RFC3339Nano))
+				break
+			}
+		}
+	}
 	for _, p := range d.Periods {
 		if !now.Before(p.Start) && now.Before(p.End) {
 			v["has_current"] = true

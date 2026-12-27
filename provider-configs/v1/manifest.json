@@ -1,0 +1,178 @@
+[
+  {
+    "task_id": "D003",
+    "region": "AT",
+    "config": "D003-awattar/at.json",
+    "fixture": "D003-awattar/at.fixture.json",
+    "status": "offline-pass-public-fair-use-limited",
+    "sha256": "1dbf50ccbb3bc6b4978e6d84715c0bba26abc88d85c572b54a96c52ecae1bc16"
+  },
+  {
+    "task_id": "D003",
+    "region": "DE",
+    "config": "D003-awattar/de.json",
+    "fixture": "D003-awattar/de.fixture.json",
+    "status": "blocked-DE-customer-authorization",
+    "sha256": "95daf021901ac2797582599c1e3bec42d550a30bcf5eac62dbbc6b84ccf1dc67"
+  },
+  {
+    "task_id": "D012",
+    "region": "DK1",
+    "config": "D012-energinet-co2/dk1.json",
+    "fixture": "D012-energinet-co2/dk1.fixture.json",
+    "status": "offline-pass-public-cc-by",
+    "sha256": "9f282fac5a2e57128be27860f11b6ffd5fab6800c592f6f98127ae5b57a803be"
+  },
+  {
+    "task_id": "D012",
+    "region": "DK2",
+    "config": "D012-energinet-co2/dk2.json",
+    "fixture": "D012-energinet-co2/dk2.fixture.json",
+    "status": "offline-pass-public-cc-by",
+    "sha256": "42cb06325ac0b7a8c9c01313426ae18bc6a7a3ff9cc78b54910eb53f36f0e51f"
+  },
+  {
+    "task_id": "D013",
+    "region": "DK1",
+    "config": "D013-energinet-price/dk1.json",
+    "fixture": "D013-energinet-price/dk1.fixture.json",
+    "status": "blocked-price-license",
+    "sha256": "aea87be20793c5e3ffb994f27443178c5ce8df78d89be2dbbfbbeaa5af40d5c9"
+  },
+  {
+    "task_id": "D013",
+    "region": "DK2",
+    "config": "D013-energinet-price/dk2.json",
+    "fixture": "D013-energinet-price/dk2.fixture.json",
+    "status": "blocked-price-license",
+    "sha256": "ade769b9481c23da6abd6ee67e91caec7c335d356706cd435bf87b0d1f880bdb"
+  },
+  {
+    "task_id": "D014",
+    "region": "AT",
+    "config": "D014-energy-charts/at.json",
+    "fixture": "D014-energy-charts/at.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "e45e91bae6fd960c5104b8d33312878bce9c6bc5462607b6560ece7249e0d4ae"
+  },
+  {
+    "task_id": "D014",
+    "region": "BE",
+    "config": "D014-energy-charts/be.json",
+    "fixture": "D014-energy-charts/be.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "8f7767f19bacfe0133fd1d681b43199e40d0f6a8d3760c71a34898a8a8f7110e"
+  },
+  {
+    "task_id": "D014",
+    "region": "CH",
+    "config": "D014-energy-charts/ch.json",
+    "fixture": "D014-energy-charts/ch.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "8bff6282120b371ebdbde07544aa04e5e3337f4d1aed7980cefd809a3c3c0027"
+  },
+  {
+    "task_id": "D014",
+    "region": "CZ",
+    "config": "D014-energy-charts/cz.json",
+    "fixture": "D014-energy-charts/cz.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "8466c4adfb8bedfdf12d40625da7c31a4cac1788a2da97b51ce08128d178896b"
+  },
+  {
+    "task_id": "D014",
+    "region": "DE-LU",
+    "config": "D014-energy-charts/de-lu.json",
+    "fixture": "D014-energy-charts/de-lu.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "8e5999849a0285f4750044cb7e0294df5ac3d73451ce44c7d62791386a0ec1cd"
+  },
+  {
+    "task_id": "D014",
+    "region": "DK1",
+    "config": "D014-energy-charts/dk1.json",
+    "fixture": "D014-energy-charts/dk1.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "432f321aa843731c4bc178cb2823e3cbab70711ca93cd578470f25b9eeb68a3f"
+  },
+  {
+    "task_id": "D014",
+    "region": "DK2",
+    "config": "D014-energy-charts/dk2.json",
+    "fixture": "D014-energy-charts/dk2.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "4e2c59bb90bc8f19af254159c9fd3c5ce6658e1a3ee84fee352d661c412b0d38"
+  },
+  {
+    "task_id": "D014",
+    "region": "FR",
+    "config": "D014-energy-charts/fr.json",
+    "fixture": "D014-energy-charts/fr.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "371c10f5e35078b7f1f678e7209ae9dd238ab02e502820b88ecca86600a804d9"
+  },
+  {
+    "task_id": "D014",
+    "region": "HU",
+    "config": "D014-energy-charts/hu.json",
+    "fixture": "D014-energy-charts/hu.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "1bcf2290643b95e4c5ad8fced85d87f2ccc56abb55d45dd4f9c224d8bcbdb20a"
+  },
+  {
+    "task_id": "D014",
+    "region": "IT-North",
+    "config": "D014-energy-charts/it-north.json",
+    "fixture": "D014-energy-charts/it-north.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "810f1ea66c5db185877d2c5591923016bbffbb9b2845b0cd7b2e29c338a44c55"
+  },
+  {
+    "task_id": "D014",
+    "region": "NL",
+    "config": "D014-energy-charts/nl.json",
+    "fixture": "D014-energy-charts/nl.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "a830b7dd37b53eca8f983cbc636cc9dcd135c7d976bfefad91140787a4439818"
+  },
+  {
+    "task_id": "D014",
+    "region": "NO2",
+    "config": "D014-energy-charts/no2.json",
+    "fixture": "D014-energy-charts/no2.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "efd188f841d0c55bc9d553183ea717d42b481549f2097df930caa62b23de1208"
+  },
+  {
+    "task_id": "D014",
+    "region": "PL",
+    "config": "D014-energy-charts/pl.json",
+    "fixture": "D014-energy-charts/pl.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "f20e02fcaeb91dcf13d4297cedd29eaf20d8957ffbc5319488622a92068401f1"
+  },
+  {
+    "task_id": "D014",
+    "region": "SE4",
+    "config": "D014-energy-charts/se4.json",
+    "fixture": "D014-energy-charts/se4.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "cdc0d5dc2bba625857a82e24b3c402bd7073fa05bf381d7d2631a4c1bac2e7f8"
+  },
+  {
+    "task_id": "D014",
+    "region": "SI",
+    "config": "D014-energy-charts/si.json",
+    "fixture": "D014-energy-charts/si.fixture.json",
+    "status": "offline-pass-public-cc-by-limited-quota",
+    "sha256": "1353f679537ee406ef311ed042b5482f1158a681e80da799a5d810beb9c35ff0"
+  },
+  {
+    "task_id": "D024",
+    "region": "FI",
+    "config": "D024-fingrid-co2/fi.json",
+    "fixture": "D024-fingrid-co2/fi.fixture.json",
+    "status": "blocked-user-key-and-live-shape",
+    "sha256": "50807b871868e97ff22ed0cd0ff9f7185d36a61f20188169075a2a37be45177e"
+  }
+]

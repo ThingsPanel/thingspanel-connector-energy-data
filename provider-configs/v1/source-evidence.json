@@ -1,0 +1,61 @@
+{
+  "D003": {
+    "pinned_upstream": "https://github.com/evcc-io/evcc/blob/458a0261dd771587cf944ce4dc2971eade9f9942/templates/definition/tariff/awattar.yaml",
+    "sha256": "d3f4853c781e394a5472609b6bfdc727602ca7977d58893a652dcdb1721f88c6",
+    "upstream_license_review": "Pinned project MIT; selected YAML has no sponsor-only marker. Mapping independently implemented from interface facts; no evcc executable or vendor code copied. Vendor terms separate.",
+    "provider_docs": [
+      "https://www.awattar.at/services/api",
+      "https://energy.tado.com/services/api"
+    ],
+    "AT_public_schema": "HTTP 200; 24 records; top-level object/data/url, start_timestamp/end_timestamp/marketprice/unit; unit Eur/MWh; first interval 3600000 ms",
+    "rights": "AT fair-use 100 requests/day; no token; official usage examples include commercial operators, no general redistribution license established. DE customer free terms only; usage eligibility unverified. No live DE request."
+  },
+  "D012": {
+    "pinned_upstream": "https://github.com/evcc-io/evcc/blob/458a0261dd771587cf944ce4dc2971eade9f9942/templates/definition/tariff/energinet-co2.yaml",
+    "sha256": "1ce1bf54d4acd9c6ea2dd95bc5f94dcca49b5d40c06b9ddafcbc16880dfc9d67",
+    "upstream_license_review": "Pinned project MIT; selected YAML has no sponsor-only marker. Mapping independently implemented from interface facts; no evcc executable or vendor code copied. Vendor terms separate.",
+    "provider_docs": [
+      "https://api.energidataservice.dk/meta/dataset/CO2EmisProg",
+      "https://www.energidataservice.dk/guides/api-guides",
+      "https://www.energidataservice.dk/terms-and-conditions"
+    ],
+    "metadata": "5-minute start interval (UTC), field CO2Emission g/kWh, DK1/DK2. Update frequency PT5M metadata, comment forecast update approximately 15 minutes. No losses included; 125% CHP method.",
+    "live_public_schema": "HTTP 200 limited DK1 lookup, dataset/records, Minutes5UTC and PriceArea and CO2Emission. No value retained.",
+    "rights": "Energi Data Service CC-BY4.0; attribution and change statement required."
+  },
+  "D013": {
+    "pinned_upstream": "https://github.com/evcc-io/evcc/blob/458a0261dd771587cf944ce4dc2971eade9f9942/templates/definition/tariff/energinet-price.yaml",
+    "sha256": "17cd62f6cea877af21b409d2d8ddea8aa2fe1bf16fdc32e4184559ca8bffd95c",
+    "upstream_license_review": "Pinned project MIT; selected YAML has no sponsor-only marker. Mapping independently implemented from interface facts; no evcc executable or vendor code copied. Vendor terms separate.",
+    "provider_docs": [
+      "https://api.energidataservice.dk/meta/dataset/DayAheadPrices",
+      "https://www.energidataservice.dk/terms-and-conditions"
+    ],
+    "metadata": "15-minute start intervals, TimeUTC, DayAheadPriceDKK DKK/MWh (also separate EUR/MWh value in API), DK1/DK2. Day-ahead updates daily; historical dataset before Oct 2025 different.",
+    "rights": "Explicitly excluded from CC-BY4.0, so permission unestablished; no live price requests."
+  },
+  "D014": {
+    "pinned_upstream": "https://github.com/evcc-io/evcc/blob/458a0261dd771587cf944ce4dc2971eade9f9942/templates/definition/tariff/energy-charts-api.yaml",
+    "sha256": "c71abeb44442f3accb56521ca758edd676fbac38632571ef5f0ad85e62d91799",
+    "upstream_license_review": "Pinned project MIT; selected YAML has no sponsor-only marker. Mapping independently implemented from interface facts; no evcc executable or vendor code copied. Vendor terms separate.",
+    "provider_docs": [
+      "https://api.energy-charts.info/openapi.json",
+      "https://creativecommons.org/licenses/by/4.0/"
+    ],
+    "official_contract": "v1 /price arrays unix_seconds and price, unit string, license_info, deprecated boolean; timestamp period begins; official listed CC-BY4 SMARD regions only; other zones private/internal and commercial reuse prohibited. Higher API limits contact provider.",
+    "live_public_schema": "DE-LU HTTP 200 bounded query, keys license_info/unix_seconds/price/unit/deprecated; parallel length 2; unit EUR / MWh; license CC BY 4.0 (creativecommons.org/licenses/by/4.0) from Bundesnetzagentur | SMARD.de; deprecated false. No price values retained. v2 separately attempted but local TLS failure; no v2 support claimed.",
+    "rate": "2/minute burst 2 per endpoint per client IP; dynamic lower limits and Retry-After."
+  },
+  "D024": {
+    "pinned_upstream": "https://github.com/evcc-io/evcc/blob/458a0261dd771587cf944ce4dc2971eade9f9942/templates/definition/tariff/fingrid-co2.yaml",
+    "sha256": "90a1a3ef2f60f1851bf9337f7c7bae4de710ae6b1e66deb4d1f77eb2f544a057",
+    "upstream_license_review": "Pinned project MIT; selected YAML has no sponsor-only marker. Mapping independently implemented from interface facts; no evcc executable or vendor code copied. Vendor terms separate.",
+    "provider_docs": [
+      "https://data.fingrid.fi/en/datasets/265",
+      "https://data.fingrid.fi/en/instructions",
+      "https://data.fingrid.fi/en/about"
+    ],
+    "metadata": "Dataset 265 emission factor of consumed electricity Finland, real-time 3-minute intervals, gCO2/kWh. Dataset example fields datasetId,startTime,endTime,value; pinned latest endpoint uses .value. Exact latest response envelope unverified without authorized API key.",
+    "rights": "CC BY 4.0, registration and agreement required; use x-api-key header, one request/2s and 10,000 requests/day/key; no actual key or API request."
+  }
+}

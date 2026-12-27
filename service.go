@@ -167,8 +167,15 @@ func (s *pollState) samplesDue(ctx context.Context, c energyConfig) ([]sample, u
 			delay = backoff
 		}
 		var pe *pollError
-		if errors.As(err, &pe) && pe.retryAfter > delay {
-			delay = pe.retryAfter
+		if errors.As(err, &pe) {
+			if pe.reason == "shared provider rate limit" {
+				delay = pe.retryAfter
+				if delay < time.Second {
+					delay = time.Second
+				}
+			} else if pe.retryAfter > delay {
+				delay = pe.retryAfter
+			}
 		}
 	} else {
 		s.failures = 0

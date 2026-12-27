@@ -1,0 +1,42 @@
+{
+  "version": "1.0.0",
+  "task_id": "D024",
+  "status": "blocked-user-key-and-live-shape",
+  "source_endpoint": "https://data.fingrid.fi/api/datasets/265/data/latest",
+  "notes": "Latest endpoint requires user-owned key and accepted license/terms; dataset examples show startTime,endTime,value and datasetId. Synthetic object replay only; require authorized live response to confirm exact latest envelope.",
+  "energy_config": {
+    "provider_id": "fingrid-co2",
+    "source_id": "fingrid-co2-fi",
+    "region": "FI",
+    "endpoint": "https://data.fingrid.fi/api/datasets/265/data/latest",
+    "auth": {
+      "type": "header",
+      "header_name": "x-api-key"
+    },
+    "interval_seconds": 180,
+    "timeout_seconds": 10,
+    "timezone": "UTC",
+    "market_timezone": "Europe/Helsinki",
+    "timestamp_mode": "rfc3339",
+    "metric": "carbon_intensity",
+    "series_type": "actual",
+    "input_unit": "gCO2/kWh",
+    "records_path": "",
+    "start_path": "/startTime",
+    "end_path": "/endTime",
+    "value_path": "/value",
+    "rate_group": "fingrid-co2",
+    "min_request_gap_seconds": 10,
+    "record_mode": "object",
+    "record_guards": [
+      {
+        "path": "/datasetId",
+        "equals": 265
+      }
+    ],
+    "attribution": "Fingrid Open Data, dataset 265",
+    "data_license": "CC BY 4.0; registration/terms and API key required",
+    "data_source_url": "https://data.fingrid.fi/en/datasets/265",
+    "lock_auth": true
+  }
+}

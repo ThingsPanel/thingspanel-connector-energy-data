@@ -1,0 +1,80 @@
+TP-819-v2 provider-configs actual decoder regression · 2026-12-27 +08:00
+Command: go test -race -v ./...
+=== RUN   TestLocalMQTTBrokerEnergy
+--- PASS: TestLocalMQTTBrokerEnergy (0.14s)
+=== RUN   TestProviderFixturesAndActualDecoder
+=== RUN   TestProviderFixturesAndActualDecoder/D003/AT
+=== RUN   TestProviderFixturesAndActualDecoder/D003/DE
+=== RUN   TestProviderFixturesAndActualDecoder/D012/DK1
+=== RUN   TestProviderFixturesAndActualDecoder/D012/DK2
+=== RUN   TestProviderFixturesAndActualDecoder/D013/DK1
+=== RUN   TestProviderFixturesAndActualDecoder/D013/DK2
+=== RUN   TestProviderFixturesAndActualDecoder/D014/AT
+=== RUN   TestProviderFixturesAndActualDecoder/D014/BE
+=== RUN   TestProviderFixturesAndActualDecoder/D014/CH
+=== RUN   TestProviderFixturesAndActualDecoder/D014/CZ
+=== RUN   TestProviderFixturesAndActualDecoder/D014/DE-LU
+=== RUN   TestProviderFixturesAndActualDecoder/D014/DK1
+=== RUN   TestProviderFixturesAndActualDecoder/D014/DK2
+=== RUN   TestProviderFixturesAndActualDecoder/D014/FR
+=== RUN   TestProviderFixturesAndActualDecoder/D014/HU
+=== RUN   TestProviderFixturesAndActualDecoder/D014/IT-North
+=== RUN   TestProviderFixturesAndActualDecoder/D014/NL
+=== RUN   TestProviderFixturesAndActualDecoder/D014/NO2
+=== RUN   TestProviderFixturesAndActualDecoder/D014/PL
+=== RUN   TestProviderFixturesAndActualDecoder/D014/SE4
+=== RUN   TestProviderFixturesAndActualDecoder/D014/SI
+=== RUN   TestProviderFixturesAndActualDecoder/D024/FI
+--- PASS: TestProviderFixturesAndActualDecoder (0.13s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D003/AT (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D003/DE (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D012/DK1 (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D012/DK2 (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D013/DK1 (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D013/DK2 (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/AT (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/BE (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/CH (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/CZ (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/DE-LU (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/DK1 (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/DK2 (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/FR (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/HU (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/IT-North (0.00s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/NL (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/NO2 (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/PL (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/SE4 (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D014/SI (0.01s)
+    --- PASS: TestProviderFixturesAndActualDecoder/D024/FI (0.01s)
+=== RUN   TestProviderGuardWrongRegionsLicensesAndShape
+--- PASS: TestProviderGuardWrongRegionsLicensesAndShape (0.08s)
+=== RUN   TestProviderDayWindowDSTAndMissingPeriod
+--- PASS: TestProviderDayWindowDSTAndMissingPeriod (0.00s)
+=== RUN   TestProviderRetryAfterSharedRate
+--- PASS: TestProviderRetryAfterSharedRate (0.01s)
+=== RUN   TestIntervalNormalizationUTCAndNegativeZero
+--- PASS: TestIntervalNormalizationUTCAndNegativeZero (0.00s)
+=== RUN   TestDSTLocalTimestamps
+--- PASS: TestDSTLocalTimestamps (0.00s)
+=== RUN   TestInvalidIntervalsFailClosed
+--- PASS: TestInvalidIntervalsFailClosed (0.00s)
+=== RUN   TestMetricUnitsAndTimeModes
+--- PASS: TestMetricUnitsAndTimeModes (0.00s)
+=== RUN   TestCacheRolloverCredentialIsolationAndRetry
+--- PASS: TestCacheRolloverCredentialIsolationAndRetry (0.01s)
+=== RUN   TestSSRFRedirectAndSecretValidation
+--- PASS: TestSSRFRedirectAndSecretValidation (0.02s)
+=== RUN   TestSDKFormDiscoveryReadOnly
+--- PASS: TestSDKFormDiscoveryReadOnly (0.02s)
+=== RUN   TestMockPlatformReconcileFailureRecoveryAndUnbind
+2026/12/27 23:00:34 WARN upstream poll or mapping unavailable
+--- PASS: TestMockPlatformReconcileFailureRecoveryAndUnbind (0.03s)
+PASS
+ok  	github.com/ThingsPanel/thingspanel-connector-energy-data	1.959s
+?   	github.com/ThingsPanel/thingspanel-connector-energy-data/cmd/mock-service	[no test files]
+
+go vet ./...: PASS
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64: build PASS
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64: build PASS

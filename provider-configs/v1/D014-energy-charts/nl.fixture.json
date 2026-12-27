@@ -1,0 +1,17 @@
+{
+  "synthetic": true,
+  "now": "2026-10-25T00:50:00Z",
+  "response": {
+    "license_info": "CC BY 4.0 (creativecommons.org/licenses/by/4.0) from Bundesnetzagentur | SMARD.de",
+    "unix_seconds": [
+      1792889100,
+      1792890000
+    ],
+    "price": [
+      0,
+      -50
+    ],
+    "unit": "EUR / MWh",
+    "deprecated": false
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "version": "1.0.0",
+  "task_id": "D003",
+  "status": "blocked-DE-customer-authorization",
+  "source_endpoint": "https://api.awattar.de/v1/marketdata",
+  "notes": "AT official keyless fair-use feed; raw exchange price, not retailer tariff with taxes; DE real endpoint not active until customer/usage permission confirmed.",
+  "energy_config": {
+    "provider_id": "awattar",
+    "source_id": "awattar-de",
+    "region": "DE",
+    "endpoint": "http://127.0.0.1:18081/blocked-awattar-de",
+    "auth": {
+      "type": "none"
+    },
+    "interval_seconds": 3600,
+    "timeout_seconds": 10,
+    "timezone": "Europe/Berlin",
+    "market_timezone": "Europe/Berlin",
+    "timestamp_mode": "unix_ms",
+    "metric": "price",
+    "series_type": "scheduled",
+    "input_unit": "EUR/MWh",
+    "records_path": "/data",
+    "start_path": "/start_timestamp",
+    "end_path": "/end_timestamp",
+    "value_path": "/marketprice",
+    "rate_group": "awattar",
+    "min_request_gap_seconds": 900,
+    "unit_path": "/unit",
+    "unit_value": "Eur/MWh",
+    "success_path": "/object",
+    "success_value": "list",
+    "query_window": {
+      "mode": "unix_ms",
+      "start_offset_days": 0,
+      "end_offset_days": 2
+    },
+    "attribution": "aWATTar / EPEX Spot",
+    "data_license": "Fair use 100 requests/day; redistribution rights not granted by API guide",
+    "data_source_url": "https://energy.tado.com/services/api"
+  }
+}

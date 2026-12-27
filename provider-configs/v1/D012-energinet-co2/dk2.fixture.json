@@ -1,0 +1,19 @@
+{
+  "synthetic": true,
+  "now": "2026-12-27T23:57:00Z",
+  "response": {
+    "dataset": "CO2EmisProg",
+    "records": [
+      {
+        "Minutes5UTC": "2026-12-27T23:55:00",
+        "PriceArea": "DK2",
+        "CO2Emission": 0
+      },
+      {
+        "Minutes5UTC": "2026-12-28T00:00:00",
+        "PriceArea": "DK2",
+        "CO2Emission": 120
+      }
+    ]
+  }
+}

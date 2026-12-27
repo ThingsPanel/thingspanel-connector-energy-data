@@ -1,6 +1,6 @@
 # ThingsPanel Energy Data | TP-819-v2 P014
 
-免费、只读的能源时序服务接入基础能力。统一电价、碳排强度、功率/能量预测、温度和辐照度的时间区间、单位及缓存。不是电网控制器，不发送控制命令，也不包含任何已上线的第三方供应商。先按供应商接口文档和授权形成受控配置，再完成每个 D001–D055 服务配置的独立验证。
+免费、只读的能源时序服务接入基础能力。统一电价、碳排强度、功率/能量预测、温度和辐照度的时间区间、单位及缓存。不是电网控制器，不发送控制命令，也不包含任何已上线的第三方供应商。provider-configs/v1 提供首批 D003、D012、D013、D014、D024 五项区域配置和合成测试；其官方许可、可用区域、公开 schema 检查和阻塞见该目录说明。先按供应商接口文档和授权形成受控配置，再完成每个 D001–D055 服务配置的独立验证。
 
 ## 运行 / 测试
 
@@ -37,9 +37,16 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 | 温度 | C、F、K | C |
 | 辐照 | W/m2、kW/m2 | W/m2 |
 
-未支持 cent/kWh、混合币种、跨单位数组、特殊税费/碳基准转换、分页/查询期参数自动生成或动态汇率；先留证据再扩展，不能假设上游接口。外部 API 著作权/条款/密钥和速率限制必须按供应商逐一获得或确认。未接入实际 API，未开发 Open-Meteo 气象现况已有仓。
+未支持 cent/kWh、混合币种、跨单位数组、特殊税费/碳基准转换、通用分页或动态汇率；先留证据再扩展，不能假设上游接口。外部 API 著作权/条款/密钥和速率限制必须按供应商逐一获得或确认。未以 P014 连接生产供应商；少量已合法公开的 schema 经独立只读查询核对。未开发 Open-Meteo 气象现况已有仓。
 
 - success_path/success_value：可选，存在时严格匹配字符串应用层成功标识。interval_seconds 默认 300（60–86400），timeout_seconds 默认 10（1–30）；429/503 Retry-After 与逐次失败退避；缓存按完整归一化配置及凭据哈希隔离，不输出密钥。缓存中的当前/下一区间切换无需额外 HTTP 请求；TTL 到期重取，失败即不再发送过期旧值，标离线；缓存内所有数据仍必须按对应有效期使用。
+
+### 首组供应商配置新增约束
+
+- record_mode：array（默认）、object（如最新单记录）或 parallel_arrays（根 timestamp/value 数组严格等长、固定长度区间；不填 records_path、end_path）。
+- query_window：按 market_timezone（未设置时 source timezone）进行本地日历偏移；mode=local_date 或 unix_ms，start_offset_days/end_offset_days 生成受控 start/end，不与已有 start/end 重复。local_date 的结束日期是否含整日按供应商文档设置，不等同时间戳边界。
+- root_guards/record_guards：严格的根/字段 JSON Pointer 校验，equals 指 JSON scalar，contains 只用于字符串授权元数据；不匹配整批拒绝。lock_auth 禁止覆盖供应商固定认证类型和 header。
+- rate_group/min_request_gap_seconds 为同进程共享节流，不同接入点同组共享429等待。多副本同 IP 必须在部署侧共用额度控制；重启计数不持久化。region、market_timezone、attribution、data_license、data_source_url 可在安全遥测中注明来源。数据经UTC/单位规范化的改变说明同时上报。
 
 ## 遥测与安全语义
 
@@ -52,7 +59,7 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 - 本地离线 SDK 服务：CONNECTOR_SERVICE_IDENTIFIER=energy-data CONNECTOR_INSTANCE_ID=local-demo CONNECTOR_LISTEN_ADDR=:9001 go run .
 - 管理员按现有服务插件安装指南配置真实镜像及版本；device-connector.yaml、plugin-catalog-entry.example.json 为待发布清单，仿真占位镜像不能用来部署。容器构建：docker build --build-arg APP=connector -t energy-data:local .（本次未实际 Docker 构建/部署）。
 - 平台注入 CONNECTOR_SERVICE_IDENTIFIER、CONNECTOR_INSTANCE_ID、THINGSPANEL_BACKEND_URL、TP_PLUGIN_RUNTIME_TOKEN 或 TP_PLUGIN_RUNTIME_TOKEN_FILE、TP_MQTT_BROKER，并由操作方设置 ENERGY_DATA_ALLOWED_CIDRS 与 SERVICE_SYNC_INTERVAL。
-- 租户选择服务接入、按获授权的供应商文档填 energy_config、独立凭据、发现并绑定 remote_id。在授权隔离环境核查历史时段、数据长度、MQTT ACL、时间线、重连及权限；不得在生产环境未验收时上线。具体供应商 D001–D055 均未标通过，后续逐项完成。
+- 租户选择服务接入、按获授权的供应商文档填 energy_config、独立凭据、发现并绑定 remote_id。在授权隔离环境核查历史时段、数据长度、MQTT ACL、时间线、重连及权限；不得在生产环境未验收时上线。供应商完成与阻塞按 provider-configs/v1/acceptance.json 标记，仍需平台和授权实接。
 
 ## 来源与测试
 

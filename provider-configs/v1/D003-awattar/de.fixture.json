@@ -1,0 +1,21 @@
+{
+  "synthetic": true,
+  "now": "2026-10-25T00:30:00Z",
+  "response": {
+    "object": "list",
+    "data": [
+      {
+        "start_timestamp": 1792886400000,
+        "end_timestamp": 1792890000000,
+        "marketprice": 0,
+        "unit": "Eur/MWh"
+      },
+      {
+        "start_timestamp": 1792890000000,
+        "end_timestamp": 1792893600000,
+        "marketprice": -50,
+        "unit": "Eur/MWh"
+      }
+    ]
+  }
+}

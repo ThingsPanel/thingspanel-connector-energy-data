@@ -1,0 +1,58 @@
+{
+  "version": "1.0.0",
+  "task_id": "D014",
+  "status": "offline-pass-public-cc-by-limited-quota",
+  "source_endpoint": "https://api.energy-charts.info/price?bzn=DK1",
+  "notes": "CC-BY listed active zone only. EUR currency even non-euro zone. Schema metadata response license is checked at runtime. DE-LU public response shape confirmed. Other regions offline only.",
+  "energy_config": {
+    "provider_id": "energy-charts",
+    "source_id": "energy-charts-dk1",
+    "region": "DK1",
+    "endpoint": "https://api.energy-charts.info/price?bzn=DK1",
+    "auth": {
+      "type": "none"
+    },
+    "interval_seconds": 3600,
+    "timeout_seconds": 10,
+    "timezone": "Europe/Copenhagen",
+    "market_timezone": "Europe/Copenhagen",
+    "timestamp_mode": "unix",
+    "metric": "price",
+    "series_type": "scheduled",
+    "input_unit": "EUR/MWh",
+    "records_path": "",
+    "start_path": "/unix_seconds",
+    "end_path": "",
+    "value_path": "/price",
+    "rate_group": "energy-charts",
+    "min_request_gap_seconds": 60,
+    "record_mode": "parallel_arrays",
+    "duration_seconds": 900,
+    "query_window": {
+      "mode": "local_date",
+      "start_offset_days": 0,
+      "end_offset_days": 1
+    },
+    "root_guards": [
+      {
+        "path": "/unit",
+        "equals": "EUR / MWh"
+      },
+      {
+        "path": "/deprecated",
+        "equals": false
+      },
+      {
+        "path": "/license_info",
+        "contains": "CC BY 4.0"
+      },
+      {
+        "path": "/license_info",
+        "contains": "Bundesnetzagentur | SMARD.de"
+      }
+    ],
+    "attribution": "Bundesnetzagentur | SMARD.de, provided via Fraunhofer ISE Energy-Charts",
+    "data_license": "CC BY 4.0 (listed zones only)",
+    "data_source_url": "https://api.energy-charts.info/"
+  }
+}

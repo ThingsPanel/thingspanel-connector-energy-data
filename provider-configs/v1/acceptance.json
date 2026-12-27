@@ -1,0 +1,62 @@
+[
+  {
+    "task_id": "D003",
+    "profiles": 2,
+    "offline_decoder": "PASS",
+    "public_schema": "200",
+    "conditional_live_profiles": 1,
+    "blocked_profiles": 1,
+    "remaining": "AT fair use direct retrieval only; shared deployment/IP cap and redistribution rights; DE eligibility permission.",
+    "platform": "NOT PERFORMED on updated build",
+    "hardware": "N/A server source no device hardware",
+    "release": "NOT PERFORMED"
+  },
+  {
+    "task_id": "D012",
+    "profiles": 2,
+    "offline_decoder": "PASS",
+    "public_schema": "200",
+    "conditional_live_profiles": 2,
+    "blocked_profiles": 0,
+    "remaining": "Provider public source and CC-BY verified; actual P014 platform ingestion and regional values not tested.",
+    "platform": "NOT PERFORMED on updated build",
+    "hardware": "N/A server source no device hardware",
+    "release": "NOT PERFORMED"
+  },
+  {
+    "task_id": "D013",
+    "profiles": 2,
+    "offline_decoder": "PASS",
+    "public_schema": "not called (license/key blocker)",
+    "conditional_live_profiles": 0,
+    "blocked_profiles": 2,
+    "remaining": "Explicit CC-BY exclusion; verify data rights before replacing loopback endpoint.",
+    "platform": "NOT PERFORMED on updated build",
+    "hardware": "N/A server source no device hardware",
+    "release": "NOT PERFORMED"
+  },
+  {
+    "task_id": "D014",
+    "profiles": 15,
+    "offline_decoder": "PASS",
+    "public_schema": "200",
+    "conditional_live_profiles": 15,
+    "blocked_profiles": 0,
+    "remaining": "DE-LU public schema verified; other licensed zones offline only; application-wide limits and real tenant acceptance.",
+    "platform": "NOT PERFORMED on updated build",
+    "hardware": "N/A server source no device hardware",
+    "release": "NOT PERFORMED"
+  },
+  {
+    "task_id": "D024",
+    "profiles": 1,
+    "offline_decoder": "PASS",
+    "public_schema": "not called (license/key blocker)",
+    "conditional_live_profiles": 0,
+    "blocked_profiles": 1,
+    "remaining": "Requires user registration agreement/API key; verify actual response shape before activation.",
+    "platform": "NOT PERFORMED on updated build",
+    "hardware": "N/A server source no device hardware",
+    "release": "NOT PERFORMED"
+  }
+]

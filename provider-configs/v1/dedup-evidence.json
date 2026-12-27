@@ -1,0 +1,22 @@
+{
+  "checked_at": "2026-12-27 Asia/Shanghai",
+  "github_org": "ThingsPanel",
+  "visible_repo_count": 252,
+  "matching_provider_named_or_described_repos": 0,
+  "open_pr_keyword_counts": {
+    "awattar": 0,
+    "energinet": 0,
+    "energy-charts": 0,
+    "fingrid": 0
+  },
+  "market_api": "https://r.thingspanel.cn/api/market/templates",
+  "published_template_count": 16,
+  "market_keyword_results": {
+    "aWATTar": 0,
+    "Energinet": 0,
+    "Energy-Charts": 0,
+    "Fingrid": 0
+  },
+  "prior_local_provider_configs": "None in P014 checkout before work; existing virtual fixture only.",
+  "unverified": "private tenant assets and unreleased work outside visible repositories"
+}

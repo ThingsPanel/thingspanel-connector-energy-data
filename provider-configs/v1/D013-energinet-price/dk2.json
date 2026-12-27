@@ -1,0 +1,46 @@
+{
+  "version": "1.0.0",
+  "task_id": "D013",
+  "status": "blocked-price-license",
+  "source_endpoint": "https://api.energidataservice.dk/dataset/DayAheadPrices?start=now&startOffset=-PT15M&filter=%7B%22PriceArea%22%3A%5B%22DK2%22%5D%7D",
+  "notes": "Price feed CC-BY excluded; no live request, offline fixture only. DKK/MWh source; do not convert to EUR.",
+  "energy_config": {
+    "provider_id": "energinet-price",
+    "source_id": "energinet-price-dk2",
+    "region": "DK2",
+    "endpoint": "http://127.0.0.1:18081/blocked-energinet-price",
+    "auth": {
+      "type": "none"
+    },
+    "interval_seconds": 3600,
+    "timeout_seconds": 10,
+    "timezone": "UTC",
+    "market_timezone": "Europe/Copenhagen",
+    "timestamp_mode": "local",
+    "metric": "price",
+    "series_type": "scheduled",
+    "input_unit": "DKK/MWh",
+    "records_path": "/records",
+    "start_path": "/TimeUTC",
+    "end_path": "",
+    "value_path": "/DayAheadPriceDKK",
+    "rate_group": "energinet-price",
+    "min_request_gap_seconds": 300,
+    "duration_seconds": 900,
+    "root_guards": [
+      {
+        "path": "/dataset",
+        "equals": "DayAheadPrices"
+      }
+    ],
+    "record_guards": [
+      {
+        "path": "/PriceArea",
+        "equals": "DK2"
+      }
+    ],
+    "attribution": "Energinet / Energi Data Service",
+    "data_license": "Excluded from CC BY 4.0; real acquisition/release blocked",
+    "data_source_url": "https://www.energidataservice.dk/tso-electricity/DayAheadPrices"
+  }
+}

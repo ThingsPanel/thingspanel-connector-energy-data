@@ -20,27 +20,49 @@ type authConfig struct {
 	Token      string `json:"token,omitempty"`
 	HeaderName string `json:"header_name,omitempty"`
 }
+type responseGuard struct {
+	Path     string          `json:"path"`
+	Equals   json.RawMessage `json:"equals,omitempty"`
+	Contains string          `json:"contains,omitempty"`
+}
+type queryWindow struct {
+	Mode            string `json:"mode"`
+	StartOffsetDays int    `json:"start_offset_days"`
+	EndOffsetDays   int    `json:"end_offset_days"`
+}
 type energyConfig struct {
-	SourceID        string     `json:"source_id"`
-	ProviderID      string     `json:"provider_id"`
-	Endpoint        string     `json:"endpoint"`
-	Auth            authConfig `json:"auth"`
-	IntervalSeconds int        `json:"interval_seconds"`
-	TimeoutSeconds  int        `json:"timeout_seconds,omitempty"`
-	Timezone        string     `json:"timezone"`
-	TimestampMode   string     `json:"timestamp_mode"`
-	Metric          string     `json:"metric"`
-	SeriesType      string     `json:"series_type"`
-	InputUnit       string     `json:"input_unit"`
-	RecordsPath     string     `json:"records_path"`
-	StartPath       string     `json:"start_path"`
-	EndPath         string     `json:"end_path,omitempty"`
-	DurationSeconds int        `json:"duration_seconds,omitempty"`
-	ValuePath       string     `json:"value_path"`
-	UnitPath        string     `json:"unit_path,omitempty"`
-	UnitValue       string     `json:"unit_value,omitempty"`
-	SuccessPath     string     `json:"success_path,omitempty"`
-	SuccessValue    string     `json:"success_value,omitempty"`
+	LockAuth             bool            `json:"lock_auth,omitempty"`
+	SourceID             string          `json:"source_id"`
+	ProviderID           string          `json:"provider_id"`
+	Endpoint             string          `json:"endpoint"`
+	Auth                 authConfig      `json:"auth"`
+	IntervalSeconds      int             `json:"interval_seconds"`
+	TimeoutSeconds       int             `json:"timeout_seconds,omitempty"`
+	Timezone             string          `json:"timezone"`
+	TimestampMode        string          `json:"timestamp_mode"`
+	Metric               string          `json:"metric"`
+	SeriesType           string          `json:"series_type"`
+	InputUnit            string          `json:"input_unit"`
+	RecordsPath          string          `json:"records_path"`
+	StartPath            string          `json:"start_path"`
+	EndPath              string          `json:"end_path,omitempty"`
+	DurationSeconds      int             `json:"duration_seconds,omitempty"`
+	ValuePath            string          `json:"value_path"`
+	UnitPath             string          `json:"unit_path,omitempty"`
+	UnitValue            string          `json:"unit_value,omitempty"`
+	SuccessPath          string          `json:"success_path,omitempty"`
+	SuccessValue         string          `json:"success_value,omitempty"`
+	Region               string          `json:"region,omitempty"`
+	MarketTimezone       string          `json:"market_timezone,omitempty"`
+	RecordMode           string          `json:"record_mode,omitempty"`
+	QueryWindow          *queryWindow    `json:"query_window,omitempty"`
+	RootGuards           []responseGuard `json:"root_guards,omitempty"`
+	RecordGuards         []responseGuard `json:"record_guards,omitempty"`
+	RateGroup            string          `json:"rate_group,omitempty"`
+	MinRequestGapSeconds int             `json:"min_request_gap_seconds,omitempty"`
+	Attribution          string          `json:"attribution,omitempty"`
+	DataLicense          string          `json:"data_license,omitempty"`
+	DataSourceURL        string          `json:"data_source_url,omitempty"`
 }
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$`)
@@ -80,12 +102,18 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 		return c, errors.New("credentials must be separate protected voucher fields")
 	}
 	if a, ok := voucher["auth_type"].(string); ok && strings.TrimSpace(a) != "" {
+		if c.LockAuth && c.Auth.Type != strings.TrimSpace(a) {
+			return c, errors.New("provider requires configured authentication type")
+		}
 		c.Auth.Type = strings.TrimSpace(a)
 	}
 	c.Auth.Username = secret(voucher, "auth_username")
 	c.Auth.Password = secret(voucher, "auth_password")
 	c.Auth.Token = secret(voucher, "auth_token")
 	if x := secret(voucher, "auth_header_name"); x != "" {
+		if c.LockAuth && !strings.EqualFold(c.Auth.HeaderName, x) {
+			return c, errors.New("provider requires configured authentication header")
+		}
 		c.Auth.HeaderName = x
 	}
 	if e := c.validate(); e != nil {
@@ -166,6 +194,75 @@ func (c *energyConfig) validate() error {
 	}
 	if _, e := time.LoadLocation(c.Timezone); e != nil {
 		return errors.New("invalid IANA timezone")
+	}
+	if c.Region != "" && !idPattern.MatchString(c.Region) {
+		return errors.New("invalid region identifier")
+	}
+	if c.MarketTimezone != "" {
+		if c.MarketTimezone == "Local" {
+			return errors.New("market timezone must be explicit")
+		}
+		if _, err := time.LoadLocation(c.MarketTimezone); err != nil {
+			return errors.New("invalid market timezone")
+		}
+	}
+	if (c.RateGroup == "") != (c.MinRequestGapSeconds == 0) {
+		return errors.New("rate group and min request gap must be provided together")
+	}
+	if c.RateGroup != "" && (!idPattern.MatchString(c.RateGroup) || c.MinRequestGapSeconds < 1 || c.MinRequestGapSeconds > 86400) {
+		return errors.New("invalid process rate limit")
+	}
+	if len(c.Attribution) > 256 || len(c.DataLicense) > 256 || len(c.DataSourceURL) > 512 {
+		return errors.New("attribution metadata too long")
+	}
+	if c.DataSourceURL != "" {
+		u, e := url.Parse(c.DataSourceURL)
+		if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("invalid provenance URL")
+		}
+	}
+	if c.RecordMode == "" {
+		c.RecordMode = "array"
+	}
+	switch c.RecordMode {
+	case "array", "object":
+	case "parallel_arrays":
+		if c.RecordsPath != "" || c.EndPath != "" || c.UnitPath != "" || len(c.RecordGuards) > 0 {
+			return errors.New("parallel_arrays require root start/value arrays, explicit duration and root unit guard")
+		}
+	default:
+		return errors.New("invalid record_mode")
+	}
+	if c.QueryWindow != nil {
+		w := c.QueryWindow
+		if w.Mode != "local_date" && w.Mode != "unix_ms" {
+			return errors.New("unsupported query window")
+		}
+		if w.StartOffsetDays < -7 || w.EndOffsetDays > 7 || w.StartOffsetDays >= w.EndOffsetDays || w.EndOffsetDays-w.StartOffsetDays > 7 {
+			return errors.New("invalid day window")
+		}
+		if u.Query().Has("start") || u.Query().Has("end") {
+			return errors.New("dynamic query window conflicts with static query")
+		}
+	}
+	if len(c.RootGuards) > 16 || len(c.RecordGuards) > 16 {
+		return errors.New("too many response guards")
+	}
+	for _, g := range append(append([]responseGuard{}, c.RootGuards...), c.RecordGuards...) {
+		if g.Path == "" || !validPointer(g.Path) || len(g.Path) > 512 || (len(g.Equals) == 0) == (g.Contains == "") || len(g.Contains) > 256 {
+			return errors.New("invalid response guard")
+		}
+		if len(g.Equals) > 0 {
+			var value any
+			if json.Unmarshal(g.Equals, &value) != nil {
+				return errors.New("invalid response guard expected value")
+			}
+			switch value.(type) {
+			case string, bool, float64:
+			default:
+				return errors.New("guard equality must compare scalar string/boolean/number")
+			}
+		}
 	}
 	if c.TimestampMode == "" {
 		c.TimestampMode = "rfc3339"
