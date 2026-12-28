@@ -187,7 +187,7 @@ set +e
 python3 "$CI/bind.py" > "$BASE/private/$STAGE.log" 2>&1
 bind_rc=$?
 set -e
-grep -E '^PASS (tariff|carbon|solar|actual) (access create|external identity discovery|native model config create|real discovery and bind API)$' "$BASE/private/$STAGE.log" >> "$E" || true
+grep -E '^PASS (tariff|carbon|solar|actual|predictor) (access create|external identity discovery|native model config create|real discovery and bind API)$' "$BASE/private/$STAGE.log" >> "$E" || true
 if ((bind_rc)); then exit "$bind_rc"; fi
 note "PASS $STAGE"
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
@@ -197,8 +197,8 @@ python3 "$CI/readback.py" > "$BASE/private/readback.log" 2>&1
 readback_rc=$?
 set -e
 # Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
-grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual) (bound device discovery|baseline current values|recovery current values|history baseline and recovery|online state|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
+grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual|predictor) (bound device discovery|baseline current values|recovery current values|history baseline and recovery|online state|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-unbind'
-note 'PASS four fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
+note 'PASS five fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
 note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'

@@ -46,6 +46,24 @@ func main() {
 		var vals []float64
 		var unit string
 		switch k {
+		case "predictor":
+			q := r.URL.Query()
+			if q.Get("region") != "DE" || q.Get("unit") != "EUR_PER_KWH" || q.Get("timezone") != "UTC" || q.Get("hours") != "48" {
+				w.WriteHeader(400)
+				return
+			}
+			a := time.Unix(s.Anchor, 0).UTC()
+			v := []float64{0, -.05, .12}
+			if s.Phase == "recovery" {
+				v = []float64{-.125, .08, .12}
+			}
+			rows := []map[string]any{}
+			for i, n := range v {
+				rows = append(rows, map[string]any{"startsAt": a.Add(time.Duration(i) * 15 * time.Minute).Format(time.RFC3339), "total": n})
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"knownUntil": a.Format(time.RFC3339), "prices": rows})
+			return
 		case "tariff":
 			vals = []float64{0, -50, 120}
 			unit = "EUR/MWh"

@@ -8,14 +8,17 @@ from datetime import datetime
 
 ROOT=Path(__file__).resolve().parents[2]
 IP='172.31.219.240'
-KINDS=('tariff','carbon','solar','actual')
+KINDS=('tariff','carbon','solar','actual','predictor')
 EXPECTED={
  'tariff': {'baseline':[0,-.05,.12],'recovery':[-.125,.08,.12],'unit':'EUR/kWh','series_type':'scheduled','metric':'price'},
  'carbon': {'baseline':[200,150,210],'recovery':[210,160,220],'unit':'gCO2e/kWh','series_type':'forecast','metric':'carbon_intensity'},
  'solar': {'baseline':[500,1500,2100],'recovery':[750,1600,2200],'unit':'W','series_type':'forecast','metric':'power'},
+ 'predictor': {'baseline':[0,-.05,.12],'recovery':[-.125,.08,.12],'unit':'EUR/kWh','series_type':'forecast','metric':'price','duration':900},
  'actual': {'baseline':[180,200],'recovery':[181,201],'unit':'gCO2/kWh','series_type':'actual','metric':'carbon_intensity'},
 }
 def voucher_for(kind):
+    if kind=='predictor':
+        c={'source_id':'ci-'+kind,'provider_id':'fixture-only','endpoint':f'https://{IP}:18443/api/{kind}?region=DE&unit=EUR_PER_KWH&timezone=UTC&hours=48','auth':{'type':'none'},'interval_seconds':60,'timeout_seconds':5,'timezone':'Europe/Berlin','market_timezone':'Europe/Berlin','timestamp_mode':'rfc3339','metric':'price','series_type':'forecast','input_unit':'EUR/kWh','records_path':'/prices','start_path':'/startsAt','value_path':'/total','duration_seconds':900};return json.dumps({'energy_config':c},separators=(',',':'))
     cfg=json.loads((ROOT/'examples'/((kind if kind!='actual' else 'carbon')+'.json')).read_text())
     c=cfg['energy_config']
     c.update(source_id='ci-'+kind,provider_id='fixture-only',endpoint=f'https://{IP}:18443/api/{kind}',interval_seconds=60,timeout_seconds=5,market_timezone='Europe/Berlin')
