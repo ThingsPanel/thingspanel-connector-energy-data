@@ -44,7 +44,8 @@ PYDIAG
 }
 trap finish EXIT
 note "P014 real platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
-note "source $(git rev-parse HEAD)"
+note "harness source $(git rev-parse HEAD)"
+note "image mode: exact public test-only P014 v1.0.1 candidate digest, published source f0f5a779909a7f6e3ea5e6125416bf285737a1f4"
 note "installer v1.4.10 commit a2c8b50b8caea78b704056494ee2a0445151c03b (frontend 1.4.10; backend/encore/broker 1.4.9)"
 # codeload gzip bytes can differ across regions; verify the actual immutable Git
 # object and release tag, then archive just the verified tree.
@@ -138,7 +139,20 @@ step fixture-cert openssl x509 -req -in "$BASE/private/cert/server.csr" -CA "$BA
 chmod 444 "$BASE/private/fixture/"{server.key,server.crt}
 printf '{"anchor":%s,"phase":"baseline"}\n' "$(( $(date +%s)-60 ))" > "$BASE/private/fixture/state.json"
 chmod 444 "$BASE/private/fixture/state.json"
-step build-production-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:base" "$REPO"
+# Pull exact content-addressed public candidate, never publish or alter the candidate.
+PUBLIC_REF='ghcr.io/thingspanel/thingspanel-connector-energy-data@sha256:4a5467b99abac8c6109ad3da276e8bdfa28c7c8afe87981f955c58d0f574dd01'
+PUBLIC_AMD64_CONFIG='sha256:64fab3c7e45f28669f549ea968347483160cda212a8dd0f220b9871e3cf701c8'
+step verify-anonymous-public-manifests python3 "$CI/verify_public_manifest.py"
+step pull-exact-public-image docker pull --platform linux/amd64 "$PUBLIC_REF"
+STAGE=public-image-config-pin
+IMAGE=$(docker image inspect "$PUBLIC_REF" --format '{{.Id}}')
+[[ "$IMAGE" == "$PUBLIC_AMD64_CONFIG" ]]
+note "PASS exact public candidate index $PUBLIC_REF"
+note 'PASS public linux/amd64 child manifest sha256:33ab99c1d3f68b8e2b58243e41af28a9267e3ac64f5899ef6e5da361f0f9f710'
+note "PASS public linux/amd64 image config ID $IMAGE"
+
+step pin-production-base docker tag "$PUBLIC_REF" "$TP819_PROJECT-p014:base"
+note "P014 HTTPS synthetic fixture only: append ephemeral CA to local derivative, never modify candidate"
 cat > "$BASE/private/lab-image/Dockerfile" <<DOCKERFILE
 FROM $TP819_PROJECT-p014:base
 USER 0
