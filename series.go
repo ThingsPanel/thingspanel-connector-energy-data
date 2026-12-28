@@ -57,8 +57,12 @@ func timeValue(v any, mode string, loc *time.Location) (time.Time, error) {
 	if !ok {
 		return time.Time{}, invalid
 	}
-	if mode == "rfc3339" {
-		x, e := time.Parse(time.RFC3339Nano, text)
+	if mode == "rfc3339" || mode == "iso_minute" {
+		layout := time.RFC3339Nano
+		if mode == "iso_minute" {
+			layout = "2006-01-02T15:04Z07:00"
+		}
+		x, e := time.Parse(layout, text)
 		if e != nil || x.Year() < 1970 || x.Year() > 2100 {
 			return time.Time{}, invalid
 		}
@@ -154,6 +158,14 @@ func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
 	if err != nil {
 		return nil, errors.New("invalid endpoint")
 	}
+	if c.RollingFromUTC {
+		marker := "/__from_utc__/"
+		if strings.Count(u.Path, marker) != 1 || u.RawPath != "" {
+			return nil, errors.New("invalid rolling UTC path")
+		}
+		u.Path = strings.Replace(u.Path, marker, "/"+now.UTC().Truncate(30*time.Minute).Format("2006-01-02T15:04Z")+"/", 1)
+		return u, nil
+	}
 	if c.QueryWindow == nil {
 		return u, nil
 	}
@@ -169,12 +181,17 @@ func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
 	start, end := midnight.AddDate(0, 0, c.QueryWindow.StartOffsetDays), midnight.AddDate(0, 0, c.QueryWindow.EndOffsetDays)
 	q := u.Query()
-	if c.QueryWindow.Mode == "local_date" {
-		q.Set("start", start.Format("2006-01-02"))
-		q.Set("end", end.Format("2006-01-02"))
-	} else {
-		q.Set("start", strconv.FormatInt(start.UnixMilli(), 10))
-		q.Set("end", strconv.FormatInt(end.UnixMilli(), 10))
+	a, b := c.QueryWindow.names()
+	switch c.QueryWindow.Mode {
+	case "local_date":
+		q.Set(a, start.Format("2006-01-02"))
+		q.Set(b, end.Format("2006-01-02"))
+	case "rfc3339":
+		q.Set(a, start.UTC().Format(time.RFC3339))
+		q.Set(b, end.UTC().Format(time.RFC3339))
+	default:
+		q.Set(a, strconv.FormatInt(start.UnixMilli(), 10))
+		q.Set(b, strconv.FormatInt(end.UnixMilli(), 10))
 	}
 	u.RawQuery = q.Encode()
 	return u, nil
@@ -200,7 +217,7 @@ func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now t
 func checkGuards(doc any, guards []responseGuard) error {
 	for _, g := range guards {
 		v, ok := lookup(doc, g.Path)
-		if !ok || v == nil {
+		if !ok {
 			return errors.New("response guard missing")
 		}
 		if g.Contains != "" {
@@ -260,7 +277,15 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 		if !ok {
 			return nil, errors.New("series records missing")
 		}
-		if c.RecordMode == "object" {
+		if c.RecordMode == "timestamp_map" {
+			m, ok := val.(map[string]any)
+			if !ok || len(m) > maxIntervals {
+				return nil, errors.New("invalid timestamp-keyed object")
+			}
+			for key, value := range m {
+				items = append(items, map[string]any{"start": key, "value": value})
+			}
+		} else if c.RecordMode == "object" {
 			if _, ok := val.(map[string]any); !ok {
 				return nil, errors.New("expected a single object record")
 			}

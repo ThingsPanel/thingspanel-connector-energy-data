@@ -47,8 +47,9 @@ def current(kind,info,phase,prev=None):
     if not isinstance(data,list) or len(data)!=len(expected):
         return None
     first=anchor-3600 if kind=='actual' else anchor
+    duration=exp.get("duration",1200)
     for i,d in enumerate(data):
-        if not equal(d.get('value'),expected[i]) or parse_ts(d['start'])!=first+i*1200 or parse_ts(d['end'])!=first+(i+1)*1200:
+        if not equal(d.get('value'),expected[i]) or parse_ts(d['start'])!=first+i*duration or parse_ts(d['end'])!=first+(i+1)*duration:
             return None
         if not all(d[k].endswith('Z') for k in ('start','end')): return None
     if kind=='actual':
@@ -63,7 +64,7 @@ def current(kind,info,phase,prev=None):
         key='current_value'
         if not equal(values.get(key),expected[0]) or not equal(values.get('next_value'),expected[1]):
             return None
-        for name,when in (('current_valid_from',anchor),('current_valid_to',anchor+1200),('next_valid_from',anchor+1200),('next_valid_to',anchor+2400)):
+        for name,when in (('current_valid_from',anchor),('current_valid_to',anchor+duration),('next_valid_from',anchor+duration),('next_valid_to',anchor+2*duration)):
             if parse_ts(values[name])!=when:return None
     obs=parse_ts(values['observed_at'])
     fetched=parse_ts(values['fetched_at'])

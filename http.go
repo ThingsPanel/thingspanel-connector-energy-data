@@ -187,11 +187,74 @@ func fetch(ctx context.Context, client *http.Client, c energyConfig, u *url.URL,
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.UseNumber()
 	var doc any
-	if err := dec.Decode(&doc); err != nil {
+	if c.RecordMode == "timestamp_map" {
+		doc, err = decodeUniqueJSON(dec, 0)
+	} else {
+		err = dec.Decode(&doc)
+	}
+	if err != nil {
 		return nil, errors.New("invalid JSON response")
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return nil, errors.New("trailing JSON response data")
 	}
 	return doc, nil
+}
+
+// Timestamp-keyed objects must not silently overwrite duplicate keys.
+func decodeUniqueJSON(dec *json.Decoder, depth int) (any, error) {
+	if depth > 64 {
+		return nil, errors.New("JSON nesting limit")
+	}
+	tok, e := dec.Token()
+	if e != nil {
+		return nil, e
+	}
+	d, ok := tok.(json.Delim)
+	if !ok {
+		return tok, nil
+	}
+	switch d {
+	case '{':
+		m := map[string]any{}
+		for dec.More() {
+			key, e := dec.Token()
+			if e != nil {
+				return nil, e
+			}
+			k, ok := key.(string)
+			if !ok {
+				return nil, errors.New("invalid JSON key")
+			}
+			if _, seen := m[k]; seen {
+				return nil, errors.New("duplicate JSON key")
+			}
+			v, e := decodeUniqueJSON(dec, depth+1)
+			if e != nil {
+				return nil, e
+			}
+			m[k] = v
+		}
+		end, e := dec.Token()
+		if e != nil || end != json.Delim('}') {
+			return nil, errors.New("invalid JSON object")
+		}
+		return m, nil
+	case '[':
+		var a []any
+		for dec.More() {
+			v, e := decodeUniqueJSON(dec, depth+1)
+			if e != nil {
+				return nil, e
+			}
+			a = append(a, v)
+		}
+		end, e := dec.Token()
+		if e != nil || end != json.Delim(']') {
+			return nil, errors.New("invalid JSON array")
+		}
+		return a, nil
+	default:
+		return nil, errors.New("invalid JSON delimiter")
+	}
 }

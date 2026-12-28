@@ -12,7 +12,7 @@ assert isinstance(plugin,dict) and plugin.get('id')
 plugin_id=plugin['id']
 form=api('GET','/api/v1/service/access/voucher/form',tenant,query={'service_plugin_id':plugin_id})
 assert 'energy_config' in json.dumps(form) and 'auth_token' in json.dumps(form)
-anchor=int(time.time())-60
+anchor=(int(time.time())//60)*60-60
 phase_write('baseline',anchor)
 state={'anchor':anchor,'profiles':{}}
 for i,kind in enumerate(KINDS):

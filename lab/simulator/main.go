@@ -37,6 +37,18 @@ func main() {
 			return
 		}
 		k := strings.TrimPrefix(r.URL.Path, "/api/")
+		if strings.HasPrefix(k, "neso/") {
+			seg := strings.Split(k, "/")
+			if len(seg) != 5 || seg[2] != "fw48h" || seg[3] != "regionid" || seg[4] != "13" {
+				w.WriteHeader(400)
+				return
+			}
+			if _, e := time.Parse("2006-01-02T15:04Z", seg[1]); e != nil {
+				w.WriteHeader(400)
+				return
+			}
+			k = "neso"
+		}
 		var s state
 		b, e := os.ReadFile(filepath.Join(dir, "state.json"))
 		if e != nil || json.Unmarshal(b, &s) != nil || s.Anchor <= 0 {
@@ -46,6 +58,57 @@ func main() {
 		var vals []float64
 		var unit string
 		switch k {
+		case "solar-map", "neso", "octopus":
+			a := time.Unix(s.Anchor, 0).UTC()
+			duration := 30 * time.Minute
+			var vals []float64
+			switch k {
+			case "solar-map":
+				duration = time.Hour
+				vals = []float64{0, 900, 1800}
+				if s.Phase == "recovery" {
+					vals = []float64{500, 1600, 2200}
+				}
+			case "neso":
+				vals = []float64{0, 80, 100}
+				if s.Phase == "recovery" {
+					vals = []float64{50, 70, 120}
+				}
+			case "octopus":
+				if r.URL.Query().Get("period_from") == "" || r.URL.Query().Get("period_to") == "" {
+					w.WriteHeader(400)
+					return
+				}
+				vals = []float64{0, -5, 12}
+				if s.Phase == "recovery" {
+					vals = []float64{-12.5, 8, 12}
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if k == "solar-map" {
+				m := map[string]any{}
+				for i, v := range vals {
+					m[a.Add(time.Duration(i)*duration).Format(time.RFC3339)] = v
+				}
+				json.NewEncoder(w).Encode(map[string]any{"message": map[string]any{"code": 0}, "result": map[string]any{"watts": m}})
+				return
+			}
+			rows := []map[string]any{}
+			for i, v := range vals {
+				start := a.Add(time.Duration(i) * duration)
+				end := start.Add(duration)
+				if k == "neso" {
+					rows = append(rows, map[string]any{"from": start.Format("2006-01-02T15:04Z"), "to": end.Format("2006-01-02T15:04Z"), "intensity": map[string]any{"forecast": v}})
+				} else {
+					rows = append(rows, map[string]any{"valid_from": start.Format(time.RFC3339), "valid_to": end.Format(time.RFC3339), "value_inc_vat": v, "payment_method": nil})
+				}
+			}
+			if k == "neso" {
+				json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"regionid": 13, "data": rows}})
+			} else {
+				json.NewEncoder(w).Encode(map[string]any{"next": nil, "results": rows})
+			}
+			return
 		case "tariff":
 			vals = []float64{0, -50, 120}
 			unit = "EUR/MWh"

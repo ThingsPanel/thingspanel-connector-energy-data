@@ -8,14 +8,23 @@ from datetime import datetime
 
 ROOT=Path(__file__).resolve().parents[2]
 IP='172.31.219.240'
-KINDS=('tariff','carbon','solar','actual')
+KINDS=('tariff','carbon','solar','actual','solar-map','neso','octopus')
 EXPECTED={
  'tariff': {'baseline':[0,-.05,.12],'recovery':[-.125,.08,.12],'unit':'EUR/kWh','series_type':'scheduled','metric':'price'},
  'carbon': {'baseline':[200,150,210],'recovery':[210,160,220],'unit':'gCO2e/kWh','series_type':'forecast','metric':'carbon_intensity'},
  'solar': {'baseline':[500,1500,2100],'recovery':[750,1600,2200],'unit':'W','series_type':'forecast','metric':'power'},
+ 'solar-map': {'baseline':[0,900,1800],'recovery':[500,1600,2200],'unit':'W','series_type':'forecast','metric':'power','duration':3600},
+ 'neso': {'baseline':[0,80,100],'recovery':[50,70,120],'unit':'gCO2/kWh','series_type':'forecast','metric':'carbon_intensity','duration':1800},
+ 'octopus': {'baseline':[0,-.05,.12],'recovery':[-.125,.08,.12],'unit':'GBP/kWh','series_type':'scheduled','metric':'price','duration':1800},
  'actual': {'baseline':[180,200],'recovery':[181,201],'unit':'gCO2/kWh','series_type':'actual','metric':'carbon_intensity'},
 }
 def voucher_for(kind):
+    if kind in ('solar-map','neso','octopus'):
+        c={'source_id':'ci-'+kind,'provider_id':'fixture-only','endpoint':f'https://{IP}:18443'+path_for(kind),'auth':{'type':'none'},'interval_seconds':60,'timeout_seconds':5,'timezone':'Europe/Berlin','market_timezone':'Europe/Berlin'}
+        if kind=='solar-map':c.update(metric='power',series_type='forecast',input_unit='W',timestamp_mode='rfc3339',record_mode='timestamp_map',records_path='/result/watts',start_path='/start',value_path='/value',duration_seconds=3600,root_guards=[{'path':'/message/code','equals':0}])
+        elif kind=='neso':c.update(metric='carbon_intensity',series_type='forecast',input_unit='gCO2/kWh',timestamp_mode='iso_minute',rolling_from_utc=True,records_path='/data/data',start_path='/from',end_path='/to',value_path='/intensity/forecast',root_guards=[{'path':'/data/regionid','equals':13}])
+        else:c.update(metric='price',series_type='scheduled',input_unit='GBp/kWh',timestamp_mode='rfc3339',records_path='/results',start_path='/valid_from',end_path='/valid_to',value_path='/value_inc_vat',root_guards=[{'path':'/next','equals':None}],record_guards=[{'path':'/payment_method','equals':None}],query_window={'mode':'rfc3339','start_offset_days':0,'end_offset_days':2,'start_param':'period_from','end_param':'period_to'})
+        cfg={'energy_config':c};voucher=json.dumps(cfg,separators=(',',':'));assert len(voucher)<=999;return voucher
     cfg=json.loads((ROOT/'examples'/((kind if kind!='actual' else 'carbon')+'.json')).read_text())
     c=cfg['energy_config']
     c.update(source_id='ci-'+kind,provider_id='fixture-only',endpoint=f'https://{IP}:18443/api/{kind}',interval_seconds=60,timeout_seconds=5,market_timezone='Europe/Berlin')
@@ -23,8 +32,11 @@ def voucher_for(kind):
         c.update(series_type='actual',input_unit='gCO2/kWh',unit_value='gCO2/kWh')
     return json.dumps(cfg,separators=(',',':'))
 
+def path_for(kind):
+    return '/api/neso/__from_utc__/fw48h/regionid/13' if kind=='neso' else '/api/'+kind
+
 def number_for(kind):
-    s='fixture-only\0ci-'+kind+f'\0{IP}:18443\0/api/{kind}'
+    s='fixture-only\0ci-'+kind+f'\0{IP}:18443\0'+path_for(kind)
     return 'energy-'+hashlib.sha256(s.encode()).hexdigest()[:24]
 
 def phase_write(phase, anchor):
