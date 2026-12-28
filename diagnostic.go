@@ -3,11 +3,13 @@ package main
 // Observation-only, lab opt-in. No raw provider/identity/error material enters
 // the evidence stream. The bounded nonblocking queue cannot delay telemetry.
 import (
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
+	"net/http"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -30,14 +32,16 @@ type diagEvent struct {
 	seconds, attempt int
 }
 type stageDiagnostic struct {
-	origin time.Time
-	events chan diagEvent
-	seen   map[string]map[diagKey]map[string]bool
+	origin     time.Time
+	events     chan diagEvent
+	seen       map[string]map[diagKey]map[string]bool
+	snapshotMu sync.Mutex
+	retained   []diagEvent
 }
 
 // Only the original isolated fixture runtime identity, exact egress /32 and
 // explicit opt-in can start this observer. Ordinary config keeps a nil observer.
-func newLabDiagnostic(enabled, instance, cidr, rawOrigin string, out io.Writer) *stageDiagnostic {
+func newLabDiagnostic(enabled, instance, cidr, rawOrigin string) *stageDiagnostic {
 	if enabled != "1" || instance != "energy-data-lab-1" || cidr != "172.31.219.240/32" {
 		return nil
 	}
@@ -50,7 +54,11 @@ func newLabDiagnostic(enabled, instance, cidr, rawOrigin string, out io.Writer) 
 	d := &stageDiagnostic{origin: origin, events: make(chan diagEvent, 3*diagBudget*len(diagStages)), seen: map[string]map[diagKey]map[string]bool{}}
 	go func() {
 		for v := range d.events {
-			fmt.Fprintf(out, "%s %s %s %d %d %d %d\n", diagPrefix, v.alias, v.stage, v.key.gen, v.key.seq, v.seconds, v.attempt)
+			d.snapshotMu.Lock()
+			if len(d.retained) < cap(d.events) {
+				d.retained = append(d.retained, v)
+			}
+			d.snapshotMu.Unlock()
 		}
 	}()
 	return d
@@ -125,4 +133,39 @@ func diagnosticConnectOutcome(done bool, err error) string {
 		return "connect-dial-error"
 	}
 	return "connect-error"
+}
+
+// The signed stock Agent deliberately disables container log collection.
+// Expose only the bounded synthetic-stage snapshot inside this opt-in fixture
+// container's own loopback namespace; no published port, external route,
+// credentials, provider payload, or lifecycle/command operation.
+func (d *stageDiagnostic) diagnosticHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || r.URL.Path != "/p014-observer" || r.URL.RawQuery != "" {
+		http.NotFound(w, r)
+		return
+	}
+	d.snapshotMu.Lock()
+	snapshot := append([]diagEvent(nil), d.retained...)
+	d.snapshotMu.Unlock()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	for _, v := range snapshot {
+		fmt.Fprintf(w, "%s %s %s %d %d %d %d\n", diagPrefix, v.alias, v.stage, v.key.gen, v.key.seq, v.seconds, v.attempt)
+	}
+}
+
+func (d *stageDiagnostic) startLocalObserver(ctx context.Context) {
+	d.startLocalObserverWith(ctx, net.Listen)
+}
+func (d *stageDiagnostic) startLocalObserverWith(ctx context.Context, listen func(string, string) (net.Listener, error)) {
+	if d == nil {
+		return
+	}
+	l, err := listen("tcp4", "127.0.0.1:18082")
+	if err != nil {
+		return
+	} // collector separately reports unavailable; no fallback
+	server := &http.Server{Handler: http.HandlerFunc(d.diagnosticHandler), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 3 * time.Second, MaxHeaderBytes: 4096}
+	go func() { _ = server.Serve(l) }()
+	go func() { <-ctx.Done(); _ = server.Close() }()
 }

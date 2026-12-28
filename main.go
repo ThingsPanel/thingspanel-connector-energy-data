@@ -42,10 +42,11 @@ func main() {
 	}
 	h := newHandler(info)
 	h.allowedCIDRs = allowed
-	h.diagnostic = newLabDiagnostic(os.Getenv("P014_DIAG_ONLY"), info.InstanceID, os.Getenv("ENERGY_DATA_ALLOWED_CIDRS"), os.Getenv("P014_DIAG_ORIGIN"), os.Stderr)
+	h.diagnostic = newLabDiagnostic(os.Getenv("P014_DIAG_ONLY"), info.InstanceID, os.Getenv("ENERGY_DATA_ALLOWED_CIDRS"), os.Getenv("P014_DIAG_ORIGIN"))
 	server := sdk.NewServer(info, h)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	h.diagnostic.startLocalObserver(ctx)
 	go h.runTelemetry(ctx)
 	go startReconciliation(ctx, server.Platform(), h)
 	if err := server.Run(ctx); err != nil {

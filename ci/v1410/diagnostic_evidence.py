@@ -76,25 +76,32 @@ def filter_harness(text):
         yield ' '.join([line.split()[0],args[0],args[1],*map(str,numeric)])
 
 def collect():
+    # Fixed phase and error enum only; no exception text, identity or raw response.
+    phase='project'
     try:
         agent='tp-agent-'+os.environ['TP819_PROJECT']
         if not re.fullmatch('tp-agent-tp819-ci-[0-9]+-[0-9]+',agent): raise ValueError()
+        phase='ledger-read'
         ledger=json.loads(cmd('docker','exec',agent,'cat','/run/agent/state/state.json.activation'))
+        phase='ledger-shape'
         if not isinstance(ledger,dict) or not isinstance(ledger.get('instances'),dict): raise ValueError()
         row=ledger['instances'].get('energy-data')
         if not isinstance(row,dict): raise ValueError()
         cid=row.get('container_id','');name=row.get('container_name','')
-        if not re.fullmatch('[0-9a-f]{64}',cid) or not re.fullmatch('tp-agent-prepared-[0-9a-f]{40}',name): raise ValueError()
+        if not isinstance(cid,str) or not isinstance(name,str) or not re.fullmatch('[0-9a-f]{64}',cid) or not re.fullmatch('tp-agent-prepared-[0-9a-f]{40}',name): raise ValueError()
+        phase='identity'
         if cmd('docker','inspect','--format','{{.Id}}',cid).strip()!=cid:raise ValueError()
-        # Docker relays container stderr separately; the Go observer writes
-        # there. Capture both streams privately for THIS command only, then
-        # accept only fixed sanitized records. Other commands suppress stderr.
-        raw=subprocess.check_output(('docker','logs','--tail','4000',cid),
-                                    stderr=subprocess.STDOUT,text=True,timeout=5)
+        # Original signed Agent uses LogConfig:none. The same existing proven
+        # docker-exec/wget read-only mechanism now reads the opt-in fixture's
+        # private loopback endpoint. Never change the Agent or Docker logging.
+        phase='observer-read'
+        raw=cmd('docker','exec',cid,'wget','-qO-','http://127.0.0.1:18082/p014-observer')
+        phase='observer-filter'
         rows=list(filter_observations(raw))
         print(*rows,sep='\n') if rows else print('P014 diagnostic observer: no verified stage records')
-    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
-        print('P014 diagnostic observer: unavailable; no success inferred')
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as e:
+        category='timeout' if isinstance(e,subprocess.TimeoutExpired) else 'unavailable'
+        print(f'P014 diagnostic observer: {phase} {category}; no success inferred')
 
 if __name__=='__main__':
     import sys
