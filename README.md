@@ -1,6 +1,6 @@
 # ThingsPanel Energy Data | TP-819-v2 P014
 
-免费、只读的能源时序服务接入基础能力。统一电价、碳排强度、功率/能量预测、温度和辐照度的时间区间、单位及缓存。不是电网控制器，不发送控制命令，也不包含任何已上线的第三方供应商。provider-configs/v1 提供首批 D003、D012、D013、D014、D024 五项区域配置和合成测试；其官方许可、可用区域、公开 schema 检查和阻塞见该目录说明。先按供应商接口文档和授权形成受控配置，再完成每个 D001–D055 服务配置的独立验证。
+免费、只读的能源时序服务接入插件 1.0.1。统一电价、碳排强度、功率/能量预测、温度和辐照度的时间区间、单位及缓存。不是电网控制器，不发送控制命令，不自动提供第三方供应商账号或数据权利。provider-configs/v1 提供 D003、D012、D013、D014、D024 区域配置参考；使用前按该目录说明核对供应商许可、区域、接口与数据范围。这些是配置参考，不是已经上线的独立供应商服务。并非所有配置均获准使用：D013 的电价数据许可及 D024 的 API 注册、密钥与接口条件须另行确认；1.0.1 不支持 Tempo 多源六档合约或后续 D025/D035 专用配置。仅在目标接口、许可、数据格式均匹配时使用。
 
 ## 运行 / 测试
 
@@ -37,7 +37,7 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 | 温度 | C、F、K | C |
 | 辐照 | W/m2、kW/m2 | W/m2 |
 
-未支持 cent/kWh、混合币种、跨单位数组、特殊税费/碳基准转换、通用分页或动态汇率；先留证据再扩展，不能假设上游接口。外部 API 著作权/条款/密钥和速率限制必须按供应商逐一获得或确认。未以 P014 连接生产供应商；少量已合法公开的 schema 经独立只读查询核对。未开发 Open-Meteo 气象现况已有仓。
+未支持 cent/kWh、混合币种、跨单位数组、特殊税费/碳基准转换、通用分页或动态汇率；不得将未支持的接口格式直接套入。外部 API 著作权/条款/密钥和速率限制必须按供应商逐一获得或确认。实际接口、schema 与额度以获准的数据来源为准；Open-Meteo 气象现况不属于本插件。
 
 - success_path/success_value：可选，存在时严格匹配字符串应用层成功标识。interval_seconds 默认 300（60–86400），timeout_seconds 默认 10（1–30）；429/503 Retry-After 与逐次失败退避；缓存按完整归一化配置及凭据哈希隔离，不输出密钥。缓存中的当前/下一区间切换无需额外 HTTP 请求；TTL 到期重取，失败即不再发送过期旧值，标离线；缓存内所有数据仍必须按对应有效期使用。
 
@@ -50,21 +50,25 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 
 ## 遥测与安全语义
 
-采集成功：provider_id、source_id、metric、series_type、unit、source_timezone、fetched_at、interval_count、gap_count、series_json（含 UTC start/end/value 的紧凑 JSON 字符串）、has_current/has_next 和存在时的 current_value/current_valid_from/current_valid_to、next_value/next_valid_from/next_valid_to。observed_at 为采集时间，不是历史时段的物理观测时间。历史/未来序列作为区间数据传出，不修改平台已有历史遥测时间戳，不把预测标为实测。series_json 最大 64KiB，平台字符串长度和历史查询行为待验收。消费者必须核对 has_current 和 current_valid_to；在空档/过期后 current_value 不再上报，后端若保留旧字段不可将其当有效。空档只报告 gap_count，不创建虚构记录。失败只发送设备状态离线，不发送正常测量值。
+采集成功：provider_id、source_id、metric、series_type、unit、source_timezone、fetched_at、interval_count、gap_count、series_json（含 UTC start/end/value 的紧凑 JSON 字符串）、has_current/has_next 和存在时的 current_value/current_valid_from/current_valid_to、next_value/next_valid_from/next_valid_to。observed_at 为采集时间，不是历史时段的物理观测时间。历史/未来序列作为区间数据传出，不修改平台已有历史遥测时间戳，不把预测标为实测。series_json 最大 64KiB；使用时核对目标平台字符串长度及历史查询限制。消费者必须核对 has_current 和 current_valid_to；在空档/过期后 current_value 不再上报，后端若保留旧字段不可将其当有效。空档只报告 gap_count，不创建虚构记录。失败只发送设备状态离线，不发送正常测量值。
 
 设备绑定/解绑、配置和凭据变更通过现有 ThingsPanel SDK v1.1.0 托管身份对账，实现每个绑定自己的 MQTT token；发现结果的 protocol_config 同时携带 remote_id 与原始 device_number，供 v1.4.10 平台判定绑定状态；平台命名空间设备号在运行对账中另存，不覆盖外部发现号。旧版已绑定且缺少原始号的记录需按平台授权流程更新绑定，不能以自动补假值声称读回已修复。HTTP 来源凭据与平台身份独立。校验失败不保留错误配置，解绑后清理无引用缓存；网络访问按明确批准 CIDR 限制。不支持任何设备命令/写入。
 
-## 安装预备
+## 安装配置
 
 - 本地离线 SDK 服务：CONNECTOR_SERVICE_IDENTIFIER=energy-data CONNECTOR_INSTANCE_ID=local-demo CONNECTOR_LISTEN_ADDR=:9001 go run .
-- 管理员按现有服务插件安装指南配置真实镜像及版本；device-connector.yaml、plugin-catalog-entry.example.json 为待发布清单，仿真占位镜像不能用来部署。容器构建：docker build --build-arg APP=connector -t energy-data:local .（本次未实际 Docker 构建/部署）。
+- 管理员按现有服务插件安装指南配置真实镜像及版本；device-connector.yaml、plugin-catalog-entry.example.json 为配置示例，仿真占位镜像不能用来部署。正式安装使用签名目录；本地开发构建：docker build --build-arg APP=connector -t energy-data:local .。
 - 平台注入 CONNECTOR_SERVICE_IDENTIFIER、CONNECTOR_INSTANCE_ID、THINGSPANEL_BACKEND_URL、TP_PLUGIN_RUNTIME_TOKEN 或 TP_PLUGIN_RUNTIME_TOKEN_FILE、TP_MQTT_BROKER，并由操作方设置 ENERGY_DATA_ALLOWED_CIDRS 与 SERVICE_SYNC_INTERVAL。
-- 租户选择服务接入、按获授权的供应商文档填 energy_config、独立凭据、发现并绑定 remote_id。在授权隔离环境核查历史时段、数据长度、MQTT ACL、时间线、重连及权限；不得在生产环境未验收时上线。供应商完成与阻塞按 provider-configs/v1/acceptance.json 标记，仍需平台和授权实接。
+- 租户选择服务接入、按获授权的供应商文档填 energy_config、独立凭据、发现并绑定 remote_id。配置时核查历史时段、数据长度、MQTT ACL、时间线、重连及权限；供应商配置参考和许可限制见 provider-configs/v1/acceptance.json，未获授权的数据源不得使用。
 
 ## 来源与测试
 
-本项目复用 P001 第一方 SDK 生命周期、HTTP GET 安全守卫与绑定对账，不复制 evcc 受资助/冻结实现。原 Apache-2.0 许可及第三方通知保留；SDK v1.1.0 历史归档虽无 LICENSE，官方 SDK PR #1 的明确追溯授权包含其确切提交，许可与范围原件已附在 licenses/。P014 新增代码的独立对外许可证仍待所有者确认，见 LICENSE_SCOPE.md；不能以 SDK 授权代替插件发布许可。docs/dedup.md、docs/acceptance.md、docs/test-results.txt 记录查重、测试和边界。未完成真实第三方 API、真机、端到端平台验收，也未正式发布镜像或资源中心。
+本项目复用 P001 第一方 SDK 生命周期、HTTP GET 安全守卫与绑定对账，不复制 evcc 受资助/冻结实现。原 Apache-2.0 许可及第三方通知保留；SDK v1.1.0 历史归档虽无 LICENSE，官方 SDK 已合并的许可范围声明覆盖其确切提交，许可与范围原件已附在 licenses/。第一方 Apache-2.0 许可范围见 LICENSE_SCOPE.md；SDK 授权不替代供应商数据许可。开发记录见 docs/dedup.md、docs/acceptance.md、docs/test-results.txt。
 
-## 隔离 Linux 平台验收（待执行）
+## 开发测试
 
-见 [ci/v1410/README.md](ci/v1410/README.md)。仅手动 GitHub-hosted Ubuntu 运行，实际使用官方 v1.4.10 及原版 amd64 Agent；四种合成 HTTPS 能源区间经过正式 API 安装、发现/绑定、当前值、历史值、在线状态、解绑。CI 本地实验镜像仅添加临时合成源公共 CA，禁止推送或发布。
+开发验证流程见 [ci/v1410/README.md](ci/v1410/README.md)，测试用 CA 不属于正式镜像。
+
+## 正式安装要求
+
+管理员必须在 ENERGY_DATA_ALLOWED_CIDRS 填写精确获准设备或 API 地址的 CIDR，无默认值，不允许 /0 或平台管理网络。正式镜像以非 root UID:GID 65534:65534 运行，绑定按 10s 刷新。
