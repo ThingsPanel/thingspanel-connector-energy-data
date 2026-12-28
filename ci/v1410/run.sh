@@ -91,7 +91,12 @@ for p in [*root.glob('notification-*.pem'),root/'internal.key']:
  assert s.st_uid==0 and stat.S_IMODE(s.st_mode)==0o600,p.name
 PYOWN
 note 'PASS native Linux private file ownership (broker 1883:1883; root-only notification identities)'
-step pull-official-images docker compose pull
+# Acquisition strategy only: serial official pinned digests; no retry or
+# replacement and no raw registry/config text reaches the artifact.
+STAGE=pull-official-images
+note "START $STAGE"
+python3 "$CI/pull_serial.py" >> "$E" 2> "$BASE/private/pull-serial-stderr.log"
+note "PASS $STAGE"
 step native-bootstrap python3 config/native/prepare.py --bootstrap
 step start-official-stack docker compose up -d --pull never --wait --wait-timeout 360
 step verify-official-platform python3 config/native/prepare.py --verify
