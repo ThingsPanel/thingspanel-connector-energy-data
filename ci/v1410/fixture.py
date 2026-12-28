@@ -8,23 +8,27 @@ from datetime import datetime
 
 ROOT=Path(__file__).resolve().parents[2]
 IP='172.31.219.240'
-KINDS=('tariff','carbon','solar','actual')
-EXPECTED={
- 'tariff': {'baseline':[0,-.05,.12],'recovery':[-.125,.08,.12],'unit':'EUR/kWh','series_type':'scheduled','metric':'price'},
- 'carbon': {'baseline':[200,150,210],'recovery':[210,160,220],'unit':'gCO2e/kWh','series_type':'forecast','metric':'carbon_intensity'},
- 'solar': {'baseline':[500,1500,2100],'recovery':[750,1600,2200],'unit':'W','series_type':'forecast','metric':'power'},
- 'actual': {'baseline':[180,200],'recovery':[181,201],'unit':'gCO2/kWh','series_type':'actual','metric':'carbon_intensity'},
+KINDS=('energinet-dk1','energinet-dk2','energy-charts-de-lu')
+PROFILES={
+ 'energinet-dk1':'D012-energinet-co2/dk1.json',
+ 'energinet-dk2':'D012-energinet-co2/dk2.json',
+ 'energy-charts-de-lu':'D014-energy-charts/de-lu.json',
 }
+EXPECTED={
+ 'energinet-dk1': {'baseline':[100]*5+[0], 'recovery':[140]*5+[0], 'unit':'gCO2/kWh','duration':300},
+ 'energinet-dk2': {'baseline':[200]*5+[0], 'recovery':[240]*5+[0], 'unit':'gCO2/kWh','duration':300},
+ 'energy-charts-de-lu': {'baseline':[-.05]*5+[0], 'recovery':[.12]*5+[0], 'unit':'EUR/kWh','duration':900},
+}
+def original_config(kind):
+    return json.loads((ROOT/'provider-configs/v1'/PROFILES[kind]).read_text())['energy_config']
 def voucher_for(kind):
-    cfg=json.loads((ROOT/'examples'/((kind if kind!='actual' else 'carbon')+'.json')).read_text())
-    c=cfg['energy_config']
-    c.update(source_id='ci-'+kind,provider_id='fixture-only',endpoint=f'https://{IP}:18443/api/{kind}',interval_seconds=60,timeout_seconds=5,market_timezone='Europe/Berlin')
-    if kind=='actual':
-        c.update(series_type='actual',input_unit='gCO2/kWh',unit_value='gCO2/kWh')
-    return json.dumps(cfg,separators=(',',':'))
-
+    from urllib.parse import urlsplit
+    c=original_config(kind)
+    query=urlsplit(c['endpoint']).query
+    c.update(source_id='ci-'+kind,endpoint=f'https://{IP}:18443/api/{kind}?'+query,interval_seconds=60,timeout_seconds=5,rate_group='lab-'+kind,min_request_gap_seconds=1)
+    return json.dumps({'energy_config':c},separators=(',',':'))
 def number_for(kind):
-    s='fixture-only\0ci-'+kind+f'\0{IP}:18443\0/api/{kind}'
+    s=original_config(kind)['provider_id']+'\0ci-'+kind+f'\0{IP}:18443\0/api/{kind}'
     return 'energy-'+hashlib.sha256(s.encode()).hexdigest()[:24]
 
 def phase_write(phase, anchor):
@@ -37,7 +41,7 @@ def phase_write(phase, anchor):
     tmp.replace(path)
 
 TEXT_FIELDS=('provider_id','source_id','metric','series_type','unit','source_timezone',
-             'market_timezone','series_json','fetched_at','observed_at')
+             'market_timezone','series_json','fetched_at','observed_at','region','attribution','data_license','data_source_url','data_changes')
 BOOL_FIELDS=('has_current','has_next')
 NUM_FIELDS=('interval_count','gap_count')
 

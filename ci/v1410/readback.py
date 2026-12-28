@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read real platform state only; no DB or MQTT injection."""
 from lab_api import *
-from fixture import KINDS, EXPECTED, parse_ts, phase_write
+from fixture import KINDS, EXPECTED, original_config, parse_ts, phase_write
 import math
 
 _,tenant=init()
@@ -39,32 +39,26 @@ def current(kind,info,phase,prev=None):
     rows={r['key']:r for r in fetched if r.get('device_id')==did and r.get('ts') is not None}
     values={k:r.get('value') for k,r in rows.items()}
     exp=EXPECTED[kind]; expected=exp[phase]
-    wanted={'provider_id':'fixture-only','source_id':'ci-'+kind,'metric':exp['metric'],'series_type':exp['series_type'],
-            'unit':exp['unit'],'source_timezone':'Europe/Berlin','market_timezone':'Europe/Berlin'}
+    c=original_config(kind)
+    wanted={'provider_id':c['provider_id'],'source_id':'ci-'+kind,'metric':c['metric'],'series_type':c['series_type'],
+            'unit':exp['unit'],'source_timezone':c['timezone'],'market_timezone':c['market_timezone'],
+            'region':c['region'],'attribution':c['attribution'],'data_license':c['data_license'],'data_source_url':c['data_source_url'],
+            'data_changes':'Source periods normalized to UTC; values converted to canonical units; no interpolation'}
     if not all(values.get(k)==v for k,v in wanted.items()) or not equal(values.get('interval_count'),len(expected)) or not equal(values.get('gap_count'),0):
         return None
     data=json.loads(values['series_json']) if isinstance(values['series_json'],str) else values['series_json']
-    if not isinstance(data,list) or len(data)!=len(expected):
-        return None
-    first=anchor-3600 if kind=='actual' else anchor
+    if not isinstance(data,list) or len(data)!=len(expected):return None
+    duration=exp['duration']; first=anchor
     for i,d in enumerate(data):
-        if not equal(d.get('value'),expected[i]) or parse_ts(d['start'])!=first+i*1200 or parse_ts(d['end'])!=first+(i+1)*1200:
-            return None
-        if not all(d[k].endswith('Z') for k in ('start','end')): return None
-    if kind=='actual':
-        if values.get('has_current') is not False or values.get('has_next') is not False or 'current_value' in values or 'next_value' in values:
-            return None
-        key='latest_completed_value'
-        if not equal(values.get(key),expected[-1]) or parse_ts(values['latest_completed_from'])!=first+1200 or parse_ts(values['latest_completed_to'])!=first+2400:
-            return None
-    else:
-        if values.get('has_current') is not True or values.get('has_next') is not True:
-            return None
-        key='current_value'
-        if not equal(values.get(key),expected[0]) or not equal(values.get('next_value'),expected[1]):
-            return None
-        for name,when in (('current_valid_from',anchor),('current_valid_to',anchor+1200),('next_valid_from',anchor+1200),('next_valid_to',anchor+2400)):
-            if parse_ts(values[name])!=when:return None
+        if not equal(d.get('value'),expected[i]) or parse_ts(d['start'])!=first+i*duration or parse_ts(d['end'])!=first+(i+1)*duration:return None
+        if not all(d[k].endswith('Z') for k in ('start','end')):return None
+    if values.get('has_current') is not True or values.get('has_next') is not True:return None
+    current_start=parse_ts(values['current_valid_from']); idx=int((current_start-first)//duration)
+    if not (0<=idx<len(expected)-1) or current_start!=first+idx*duration:return None
+    if not equal(values.get('current_value'),expected[idx]) or not equal(values.get('next_value'),expected[idx+1]):return None
+    for name,when in (('current_valid_to',current_start+duration),('next_valid_from',current_start+duration),('next_valid_to',current_start+2*duration)):
+        if parse_ts(values[name])!=when:return None
+    key='current_value'
     obs=parse_ts(values['observed_at'])
     fetched=parse_ts(values['fetched_at'])
     ts=parse_ts(rows[key]['ts'])
