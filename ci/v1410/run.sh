@@ -18,7 +18,12 @@ note(){ printf '%s\n' "$*" | tee -a "$E"; }
 step(){ STAGE="$1"; shift; note "START $STAGE"; "$@" > "$BASE/private/$STAGE.log" 2>&1; note "PASS $STAGE"; }
 finish(){
   rc=$?; set +e
-  if ((rc)); then note "FAIL $STAGE exit=$rc (private logs withheld; no later acceptance gates claimed)"; fi
+  if ((rc)); then
+    note "FAIL $STAGE exit=$rc (private logs withheld; no later acceptance gates claimed)"
+    if [[ "$STAGE" == pull-official-images && -f "$BASE/private/$STAGE.log" ]]; then
+      python3 "$CI/pull_diagnostics.py" "$BASE/private/$STAGE.log" >> "$E" 2>/dev/null || note 'DIAG official-image-pull service=unattributed ref=unknown category=classifier-unavailable'
+    fi
+  fi
   if [[ -f "$TP819_LAB_DIR/docker-compose.yml" && -f "$TP819_LAB_DIR/.env" ]]; then
     if [[ "$STAGE" == start-official-stack ]]; then
       (cd "$TP819_LAB_DIR" && python3 - <<'PYDIAG'
