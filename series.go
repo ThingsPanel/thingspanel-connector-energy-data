@@ -297,6 +297,13 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 			}
 		}
 	}
+	if c.BrightSkyForecast {
+		var e error
+		items, e = brightSkyForecastItems(c, doc, items, now)
+		if e != nil {
+			return nil, e
+		}
+	}
 	if len(items) == 0 || len(items) > maxIntervals {
 		return nil, errors.New("series must contain 1..512 interval records")
 	}
@@ -393,6 +400,9 @@ func (d *seriesData) sample(c energyConfig, now time.Time) (sample, string) {
 	if c.Attribution != "" {
 		v["attribution"] = c.Attribution
 		v["data_changes"] = "Source periods normalized to UTC; values converted to canonical units; no interpolation"
+		if c.BrightSkyForecast {
+			v["data_changes"] = "Forecast sources only; ended/null records omitted; source times normalized to UTC; no interpolation"
+		}
 	}
 	if c.DataLicense != "" {
 		v["data_license"] = c.DataLicense

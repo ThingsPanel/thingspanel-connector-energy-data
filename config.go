@@ -33,6 +33,7 @@ type queryWindow struct {
 	EndParam        string `json:"end_param,omitempty"`
 }
 type energyConfig struct {
+	BrightSkyForecast    bool            `json:"brightsky_forecast,omitempty"`
 	LockAuth             bool            `json:"lock_auth,omitempty"`
 	SourceID             string          `json:"source_id"`
 	ProviderID           string          `json:"provider_id"`
@@ -261,6 +262,11 @@ func (c *energyConfig) validate() error {
 		}
 		if u.Query().Has(a) || u.Query().Has(b) {
 			return errors.New("dynamic query window conflicts with static query")
+		}
+	}
+	if c.BrightSkyForecast {
+		if e := validateBrightSky(c, u); e != nil {
+			return e
 		}
 	}
 	if len(c.RootGuards) > 16 || len(c.RecordGuards) > 16 {
