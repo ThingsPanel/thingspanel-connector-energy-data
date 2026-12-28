@@ -51,6 +51,7 @@ type handler struct {
 	reconcile       chan struct{}
 	nextGeneration  uint64
 	publishOverride func(string, string, map[string]any, bool) error
+	diagnostic      *stageDiagnostic
 }
 
 func newHandler(info sdk.ConnectorInfo) *handler {
@@ -203,7 +204,16 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 	if err != nil {
 		return sdk.DeviceListResponse{}, err
 	}
-	samples, _, err := state.samplesDue(ctx, c)
+	samples, seq, err := state.samplesDue(ctx, c)
+	if h.diagnostic != nil {
+		stage := "discovery-invalid"
+		if err == nil && len(samples) > 0 && samples[0].Err == nil {
+			stage = "discovery-valid"
+		}
+		h.mu.Lock()
+		h.diagnostic.record(c, 0, seq, 0, stage)
+		h.mu.Unlock()
+	}
 	if err != nil {
 		return sdk.DeviceListResponse{}, err
 	}
@@ -271,6 +281,7 @@ func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error
 	}
 	h.nextGeneration++
 	h.bound[req.DeviceID] = &binding{config: c, raw: clone(req.DeviceConfig), remoteID: remote, token: req.AccessToken, generation: h.nextGeneration}
+	h.observe(h.bound[req.DeviceID], 0, "binding-applied")
 	if oldKey != "" && oldKey != groupKey(c) {
 		h.dropUnusedLocked(oldKey)
 	}
@@ -302,6 +313,7 @@ func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest)
 	}
 	delete(h.bound, req.DeviceID)
 	if old != nil {
+		h.observe(old, 0, "binding-removed")
 		h.dropUnusedLocked(groupKey(old.config))
 	}
 	return nil
@@ -471,6 +483,18 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 				b.retryDeadline = now.Add(time.Minute)
 			}
 			fresh := !online || (!s.Observed.After(now) && now.Sub(s.Observed) <= time.Duration(j.cfg.IntervalSeconds)*time.Second)
+			if h.diagnostic != nil {
+				if !online {
+					h.observe(b, seq, "sample-invalid")
+				} else if !fresh {
+					h.observe(b, seq, "sample-expired")
+				} else {
+					h.observe(b, seq, "sample-valid")
+				}
+				if !now.Before(b.retryDeadline) || b.retryAttempts >= 6 {
+					h.observe(b, seq, "retry-expired")
+				}
+			}
 			if fresh && b.retryAttempts < 6 && !now.Before(b.retryAfter) && now.Before(b.retryDeadline) {
 				b.retryAttempts++
 				if err := h.publishLocked(entry.id, b, payload, online); err != nil {
@@ -480,6 +504,7 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 					slog.Warn("MQTT telemetry/status publish failed")
 				} else {
 					b.lastSeq = seq
+					h.observe(b, seq, "delivery-marked")
 					if !online {
 						slog.Warn("upstream poll or mapping unavailable")
 					}
@@ -503,20 +528,44 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 		}
 		opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("energy-data-" + id).SetUsername(b.token).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false)
 		c := mqtt.NewClient(opts)
+		h.observe(b, b.retrySeq, "connect-attempt")
 		tok := c.Connect()
-		if !tok.WaitTimeout(6*time.Second) || tok.Error() != nil {
+		done := tok.WaitTimeout(6 * time.Second)
+		if !done || tok.Error() != nil {
+			if h.diagnostic != nil {
+				if done {
+					h.observe(b, b.retrySeq, diagnosticConnectOutcome(true, tok.Error()))
+				} else {
+					h.observe(b, b.retrySeq, "connect-timeout")
+				}
+			}
 			c.Disconnect(100)
 			return errors.New("MQTT connect failed")
 		}
 		b.client = c
+		h.observe(b, b.retrySeq, "connect-ok")
+	} else {
+		h.observe(b, b.retrySeq, "connect-reused")
 	}
 	send := func(topic string, msg []byte) error {
+		kind := "status"
+		if topic == "devices/telemetry" {
+			kind = "telemetry"
+		}
+		h.observe(b, b.retrySeq, kind+"-attempt")
 		t := b.client.Publish(topic, 1, false, msg)
-		if !t.WaitTimeout(5*time.Second) || t.Error() != nil {
+		done := t.WaitTimeout(5 * time.Second)
+		if !done || t.Error() != nil {
+			if done {
+				h.observe(b, b.retrySeq, kind+"-token-error")
+			} else {
+				h.observe(b, b.retrySeq, kind+"-token-timeout")
+			}
 			b.client.Disconnect(100)
 			b.client = nil
 			return errors.New("MQTT publish failed")
 		}
+		h.observe(b, b.retrySeq, kind+"-token-ok")
 		return nil
 	}
 	status := []byte("0")

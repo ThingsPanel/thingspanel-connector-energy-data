@@ -91,6 +91,13 @@ func reconcileOnce(ctx context.Context, platform *sdk.PlatformClient, h *handler
 				err = nil
 			}
 			if err != nil {
+				if h.diagnostic != nil {
+					if c, parseErr := parseConfig(cfg); parseErr == nil {
+						h.mu.Lock()
+						h.diagnostic.record(c, 0, 0, 0, "binding-rejected")
+						h.mu.Unlock()
+					}
+				}
 				slog.Warn("could not apply binding")
 				continue
 			}

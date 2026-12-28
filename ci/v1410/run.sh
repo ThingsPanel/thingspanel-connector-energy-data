@@ -14,6 +14,7 @@ mkdir -m 700 -p "$TP819_LAB_DIR" "$TP819_EVIDENCE" "$BASE/private"
 E="$TP819_EVIDENCE/acceptance.txt"
 : > "$E"
 STAGE=initialization
+export P014_DIAG_ORIGIN=$(date +%s)
 note(){ printf '%s\n' "$*" | tee -a "$E"; }
 step(){ STAGE="$1"; shift; note "START $STAGE"; "$@" > "$BASE/private/$STAGE.log" 2>&1; note "PASS $STAGE"; }
 finish(){
@@ -37,6 +38,9 @@ PYDIAG
       ) 2>/dev/null >> "$E" || true
     fi
     (cd "$TP819_LAB_DIR" && docker compose ps --format '{{.Service}} {{.State}} {{.Health}}') 2>/dev/null >> "$E"
+  fi
+  if [[ -f "$BASE/private/install.log" ]]; then
+    python3 "$CI/diagnostic_evidence.py" collect >> "$E" 2>/dev/null || note 'P014 diagnostic observer: unavailable; no success inferred'
   fi
   # Runner is ephemeral; stopping only this uniquely named disposable stack.
   docker rm -f "$TP819_PROJECT-simulator" > /dev/null 2>&1 || true
@@ -170,8 +174,10 @@ note "PASS local image $IMAGE linux/amd64; no labels/volumes/onbuild"
 step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
 python3 - "$CI/catalog-entry.json" "$BASE/private/catalog-entry.json" "$IMAGE" <<'PY'
-import json,sys
-p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]; json.dump(p,open(sys.argv[2],'w'))
+import json,sys,os
+p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]
+p['env'] += ['P014_DIAG_ONLY=1','P014_DIAG_ORIGIN='+os.environ['P014_DIAG_ORIGIN']]
+json.dump(p,open(sys.argv[2],'w'))
 PY
 step lab-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/private/trust/lab-only-key.pem" --out "$BASE/private/catalog" --version "$TP819_PROJECT" --plugin-file "$BASE/private/catalog-entry.json"
 step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/lab-only-root.pem" --catalog "$BASE/private/catalog/plugin-catalog.json"
@@ -201,9 +207,12 @@ python3 "$CI/bind.py" > "$BASE/private/$STAGE.log" 2>&1
 bind_rc=$?
 set -e
 grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual|solar-map|neso|octopus|brightsky|neso-region|neso-postcode|energinet-dk1|energinet-dk2|energycharts-de-lu) (access create|external identity discovery|native model config create|real discovery and bind API|official broker scope refresh)$' "$BASE/private/$STAGE.log" >> "$E" || true
+python3 "$CI/diagnostic_evidence.py" filter "$BASE/private/$STAGE.log" >> "$E" 2>/dev/null || note 'P014 diagnostic harness: unavailable; no success inferred'
 if ((bind_rc)); then exit "$bind_rc"; fi
 note "PASS $STAGE"
+python3 "$CI/diagnostic_evidence.py" scope final before >> "$E" 2>/dev/null || note 'P014 diagnostic harness: unavailable; no success inferred'
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
+python3 "$CI/diagnostic_evidence.py" scope final after >> "$E" 2>/dev/null || note 'P014 diagnostic harness: unavailable; no success inferred'
 STAGE=actual-readback-unbind
 set +e
 python3 "$CI/readback.py" > "$BASE/private/readback.log" 2>&1
@@ -212,6 +221,7 @@ set -e
 # Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
 grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual|solar-map|neso|octopus|brightsky|neso-region|neso-postcode|energinet-dk1|energinet-dk2|energycharts-de-lu) (bound device discovery|baseline current values|recovery current values|history baseline and recovery|initial current next provenance and intervals|initial history same observation|online state|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
 grep -E '^DIAG (brightsky|neso-region|neso-postcode|energinet-dk1|energinet-dk2|energycharts-de-lu) (api-or-shape|no-current-telemetry|missing-provenance-fields|provenance-mismatch|interval-count-or-gap|source-freshness|series-shape|series-value-or-interval|selection-flags|sample-freshness|selection-window|selection-value-or-interval)$' "$BASE/private/readback.log" >> "$E" || true
+python3 "$CI/diagnostic_evidence.py" filter "$BASE/private/readback.log" >> "$E" 2>/dev/null || note 'P014 diagnostic harness: unavailable; no success inferred'
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-unbind'
 note 'PASS seven original fixture profiles baseline/recovery and six new exact-rate initial profiles: real tenant discovery, binding, current/history, online and unbind verified; new profile phase-change not tested'

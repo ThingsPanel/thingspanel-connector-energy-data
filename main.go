@@ -42,6 +42,7 @@ func main() {
 	}
 	h := newHandler(info)
 	h.allowedCIDRs = allowed
+	h.diagnostic = newLabDiagnostic(os.Getenv("P014_DIAG_ONLY"), info.InstanceID, os.Getenv("ENERGY_DATA_ALLOWED_CIDRS"), os.Getenv("P014_DIAG_ORIGIN"), os.Stderr)
 	server := sdk.NewServer(info, h)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

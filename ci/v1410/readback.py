@@ -3,6 +3,7 @@
 from lab_api import *
 from fixture import KINDS, RECOVERY_KINDS, INITIAL_KINDS, EXPECTED, config_for, parse_ts, phase_write
 import math
+from diagnostic_evidence import readback
 
 _,tenant=init()
 state=read_private('p014-bound.json')
@@ -15,6 +16,12 @@ def wait(kind,label,fn,seconds=190):
     while time.monotonic()<end:
         try:
             item=fn()
+            if label in ('baseline current values','initial current next provenance and intervals'):
+                readback(kind,'current',bool(item))
+            elif label=='initial history same observation':
+                readback(kind,'history',bool(item))
+            elif label=='online state':
+                readback(kind,'online',bool(item))
             if item:
                 print('PASS',kind,label,flush=True)
                 return item

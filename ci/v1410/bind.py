@@ -3,6 +3,7 @@
 from lab_api import *
 import subprocess
 import sys
+from diagnostic_evidence import scope
 from fixture import KINDS, BIND_KINDS, INITIAL_KINDS, voucher_for, number_for, source_for, model_fields, phase_write
 
 admin,tenant=init()
@@ -66,7 +67,9 @@ for i,kind in enumerate(BIND_KINDS):
     state['profiles'][kind]={'voucher':voucher,'device_number':expected,'device_id':d['id'],'access_id':access['id']}
     save_private('p014-bound.json',state)
     print('PASS',kind,'real discovery and bind API',flush=True)
+    scope(kind,'bind')
     if kind in INITIAL_KINDS:
+        scope(kind,'before')
         # Genuine official broker scope reconciliation on the isolated runner.
         # Long-rate profiles cannot wait for all later profiles' 60/300s discovery gaps.
         scope_tool=ROOT/'tools'/'scope_sync.py'
@@ -78,4 +81,5 @@ for i,kind in enumerate(BIND_KINDS):
             print('FAIL',kind,'official broker scope refresh',flush=True)
             raise RuntimeError('official isolated scope refresh failed') from None
         print('PASS',kind,'official broker scope refresh',flush=True)
+        scope(kind,'after')
 assert len({p['device_id'] for p in state['profiles'].values()})==len(KINDS)
