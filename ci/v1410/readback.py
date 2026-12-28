@@ -73,11 +73,17 @@ def current(kind,info,phase,prev=None):
         return None
     return {'ts':ts}
 
+initial_failure={}
+
 def initial_current(kind,info):
     """Exact new config, no lowered polling interval, no phase-change claim."""
+    def bad(category):
+        initial_failure[kind]=category
+        return None
+    initial_failure[kind]="api-or-shape"
     did=info['device_id']
     fetched=api('GET','/api/v1/telemetry/datas/current/'+did,tenant)
-    if not isinstance(fetched,list):return None
+    if not isinstance(fetched,list):return bad("api-or-shape")
     rows={r['key']:r for r in fetched if r.get('device_id')==did and r.get('ts') is not None}
     values={k:r.get('value') for k,r in rows.items()}
     cfg=config_for(kind);exp=EXPECTED[kind];duration=exp['duration']
@@ -87,29 +93,31 @@ def initial_current(kind,info):
             'attribution':cfg['attribution'],'data_license':cfg['data_license'],'data_source_url':cfg['data_source_url'],
             'data_changes':('Forecast sources only; ended/null records omitted; source times normalized to UTC; no interpolation'
                             if kind=='brightsky' else 'Source periods normalized to UTC; values converted to canonical units; no interpolation')}
-    if not all(values.get(k)==v for k,v in wanted.items()) or not equal(values.get('interval_count'),len(exp['baseline'])) or not equal(values.get('gap_count'),exp['gaps']):
-        return None
+    if not values:return bad('no-current-telemetry')
+    if not set(wanted)<=set(values):return bad('missing-provenance-fields')
+    if not all(values.get(k)==v for k,v in wanted.items()):return bad('provenance-mismatch')
+    if not equal(values.get('interval_count'),len(exp['baseline'])) or not equal(values.get('gap_count'),exp['gaps']):return bad('interval-count-or-gap')
     fetched_at=parse_ts(values['fetched_at']); observed=parse_ts(values['observed_at'])
     if abs(observed-fetched_at)>.01 or not 0<=time.time()-fetched_at<=300:
-        return None
+        return bad("source-freshness")
     data=json.loads(values['series_json']) if isinstance(values['series_json'],str) else values['series_json']
-    if not isinstance(data,list) or len(data)!=len(exp['baseline']):return None
+    if not isinstance(data,list) or len(data)!=len(exp['baseline']):return bad('series-shape')
     # UTC period anchor is independent of returned values and based on the fresh
     # provider receipt; UTC hour also aligns with Europe/Berlin civil hour.
     first=math.floor(fetched_at/duration)*duration
     for d,v,off in zip(data,exp['baseline'],exp['offsets']):
         start=first+off*duration
-        if not equal(d.get('value'),v) or parse_ts(d['start'])!=start or parse_ts(d['end'])!=start+duration or not all(d[k].endswith('Z') for k in ('start','end')):return None
-    if values.get('has_current') is not True or values.get('has_next') is not True:return None
+        if not equal(d.get('value'),v) or parse_ts(d['start'])!=start or parse_ts(d['end'])!=start+duration or not all(d[k].endswith('Z') for k in ('start','end')):return bad('series-value-or-interval')
+    if values.get('has_current') is not True or values.get('has_next') is not True:return bad('selection-flags')
     # Select current/next by actual stored sample timestamp; boundary crossing
     # must not cause the harness to accept a fabricated requested value.
     ts=parse_ts(rows['current_value']['ts'])
-    if abs(time.time()-ts)>300:return None
+    if abs(time.time()-ts)>300:return bad("sample-freshness")
     current=[(v,first+off*duration) for v,off in zip(exp['baseline'],exp['offsets']) if first+off*duration<=ts<first+(off+1)*duration]
     nxt=[(v,first+off*duration) for v,off in zip(exp['baseline'],exp['offsets']) if first+off*duration>ts]
-    if len(current)!=1 or not nxt:return None
+    if len(current)!=1 or not nxt:return bad("selection-window")
     for label,(v,start) in (('current',current[0]),('next',nxt[0])):
-        if not equal(values.get(label+'_value'),v) or parse_ts(values[label+'_valid_from'])!=start or parse_ts(values[label+'_valid_to'])!=start+duration:return None
+        if not equal(values.get(label+'_value'),v) or parse_ts(values[label+'_valid_from'])!=start or parse_ts(values[label+'_valid_to'])!=start+duration:return bad('selection-value-or-interval')
     return {'ts':ts,'value':current[0][0]}
 
 def initial_history(kind,info,baseline):
@@ -139,7 +147,11 @@ for kind in KINDS:
     wait(kind,'bound device discovery',lambda:discovered(profiles[kind],True))
 baseline={kind:wait(kind,'baseline current values',lambda:current(kind,profiles[kind],'baseline')) for kind in RECOVERY_KINDS}
 for kind in INITIAL_KINDS:
-    fresh=wait(kind,'initial current next provenance and intervals',lambda:initial_current(kind,profiles[kind]),seconds=300)
+    try:
+        fresh=wait(kind,'initial current next provenance and intervals',lambda:initial_current(kind,profiles[kind]),seconds=300)
+    except RuntimeError:
+        print('DIAG',kind,initial_failure.get(kind,'api-or-shape'),flush=True)
+        raise
     wait(kind,'initial history same observation',lambda:initial_history(kind,profiles[kind],fresh))
     wait(kind,'online state',lambda:online(profiles[kind]))
 phase_write('recovery',anchor)

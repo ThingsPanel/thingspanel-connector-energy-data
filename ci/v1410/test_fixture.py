@@ -29,7 +29,7 @@ class FixtureContract(unittest.TestCase):
         # tenant API initialization or main workflow. Supply mock API responses.
         tree=ast.parse(Path(__file__).with_name('readback.py').read_text())
         funcs=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('equal','initial_current','initial_history')]
-        ns={'time':time,'math':math,'json':json,'EXPECTED':EXPECTED,'config_for':config_for,'parse_ts':parse_ts,'tenant':'synthetic','anchor':int(time.time())-60}
+        ns={'time':time,'math':math,'json':json,'EXPECTED':EXPECTED,'config_for':config_for,'parse_ts':parse_ts,'tenant':'synthetic','initial_failure':{},'anchor':int(time.time())-60}
         exec(compile(ast.Module(body=funcs,type_ignores=[]),'readback validators','exec'),ns)
         now=time.time()
         fmt=lambda x:datetime.fromtimestamp(x,timezone.utc).isoformat().replace('+00:00','Z')

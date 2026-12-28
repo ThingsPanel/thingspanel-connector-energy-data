@@ -29,13 +29,17 @@ type pollState struct {
 	err       error
 }
 type binding struct {
-	config     energyConfig
-	raw        map[string]any
-	token      string
-	remoteID   string
-	generation uint64
-	lastSeq    uint64
-	client     mqtt.Client
+	config        energyConfig
+	raw           map[string]any
+	token         string
+	remoteID      string
+	generation    uint64
+	lastSeq       uint64
+	retrySeq      uint64
+	retryAttempts int
+	retryAfter    time.Time
+	retryDeadline time.Time
+	client        mqtt.Client
 }
 type handler struct {
 	allowedCIDRs    []*net.IPNet
@@ -415,6 +419,20 @@ func (h *handler) runTelemetry(ctx context.Context) {
 	}
 }
 func (h *handler) runJob(ctx context.Context, j pollJob) {
+	// A queued snapshot can outlive a removed/replaced binding. Do not initiate
+	// even an otherwise eligible provider read when all its generations vanished.
+	h.mu.Lock()
+	live := false
+	for _, entry := range j.bindings {
+		if b := h.bound[entry.id]; b != nil && b.generation == entry.generation {
+			live = true
+			break
+		}
+	}
+	h.mu.Unlock()
+	if !live || ctx.Err() != nil {
+		return
+	}
 	st, err := h.stateFor(j.cfg)
 	if err != nil {
 		return
@@ -441,12 +459,31 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 		h.mu.Lock()
 		b := h.bound[entry.id]
 		if b != nil && b.generation == entry.generation && b.lastSeq != seq {
-			// Mark each attempt once. On later requests the next poll retries a failed MQTT session.
-			b.lastSeq = seq
-			if err := h.publishLocked(entry.id, b, payload, online); err != nil {
-				slog.Warn("MQTT telemetry/status publish failed")
-			} else if !online {
-				slog.Warn("upstream poll or mapping unavailable")
+			// Keep provider polling and transport retry separate. A definitive
+			// successful send advances lastSeq; a failed or uncertain broker ACK
+			// permits bounded re-delivery of the same current cached observation.
+			// QoS1 is at-least-once, not an exactly-once delivery guarantee.
+			now := time.Now()
+			if b.retrySeq != seq {
+				b.retrySeq = seq
+				b.retryAttempts = 0
+				b.retryAfter = time.Time{}
+				b.retryDeadline = now.Add(time.Minute)
+			}
+			fresh := !online || (!s.Observed.After(now) && now.Sub(s.Observed) <= time.Duration(j.cfg.IntervalSeconds)*time.Second)
+			if fresh && b.retryAttempts < 6 && !now.Before(b.retryAfter) && now.Before(b.retryDeadline) {
+				b.retryAttempts++
+				if err := h.publishLocked(entry.id, b, payload, online); err != nil {
+					// Minimum gap starts after the completed failed attempt. No
+					// forced GET, no older sequence replay, no changed observation.
+					b.retryAfter = time.Now().Add(5 * time.Second)
+					slog.Warn("MQTT telemetry/status publish failed")
+				} else {
+					b.lastSeq = seq
+					if !online {
+						slog.Warn("upstream poll or mapping unavailable")
+					}
+				}
 			}
 		}
 		h.mu.Unlock()

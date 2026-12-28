@@ -201,6 +201,7 @@ readback_rc=$?
 set -e
 # Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
 grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual|solar-map|neso|octopus|brightsky|neso-region|neso-postcode) (bound device discovery|baseline current values|recovery current values|history baseline and recovery|initial current next provenance and intervals|initial history same observation|online state|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
+grep -E '^DIAG (brightsky|neso-region|neso-postcode) (api-or-shape|no-current-telemetry|missing-provenance-fields|provenance-mismatch|interval-count-or-gap|source-freshness|series-shape|series-value-or-interval|selection-flags|sample-freshness|selection-window|selection-value-or-interval)$' "$BASE/private/readback.log" >> "$E" || true
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-unbind'
 note 'PASS seven original fixture profiles baseline/recovery and three new exact-rate initial profiles: real tenant discovery, binding, current/history, online and unbind verified; new profile phase-change not tested'
