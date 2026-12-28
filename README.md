@@ -68,3 +68,10 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 ## 隔离 Linux 平台验收（待执行）
 
 见 [ci/v1410/README.md](ci/v1410/README.md)。仅手动 GitHub-hosted Ubuntu 运行，实际使用官方 v1.4.10 及原版 amd64 Agent；四种合成 HTTPS 能源区间经过正式 API 安装、发现/绑定、当前值、历史值、在线状态、解绑。CI 本地实验镜像仅添加临时合成源公共 CA，禁止推送或发布。
+
+## 新增 JSON 能源时序候选（D025、D033、D035；仅开发分支）
+- `record_mode=timestamp_map`：从 records_path 指向的时间戳键/数字值对象形成半开区间；只允许固定 duration_seconds、/start、/value，无记录级单位或 guard；原始 JSON 对象重复键或重叠区间、null、错误值均拒绝，缺测不补。仅指定明确时区的供应商时间戳。
+- `timestamp_mode=iso_minute`：仅显式 Z 或 ±hh:mm 偏移的 YYYY-MM-DDThh:mm 时间；旧 rfc3339 严格语义不变。rolling_from_utc=true：在已授权只读端点一个完整 /__from_utc__/ 路径段替换为当前 UTC 半小时整点时间，不允许身份凭据、query、额外动态项或重定向。NESO 区域/邮编只读预报接口用此配置。
+- query_window 可用 rfc3339 UTC 终点并仅允许 period_from/period_to，local_date 可明示 date/last_date；其余保持原 start/end，禁止用户定义凭据参数名或静态冲突。以 market_timezone 的自然日计算，跨夏令时按 IANA 处理。
+- 电价新增明确 GBp/kWh（英镑便士/千瓦时），规范化为 GBP/kWh 除以100；不推断其他币种/单位。显式 JSON null guard 仅匹配存在且值为 null 的路径；用于禁止不完整分页和有支付方法歧义的 Octopus 样本。
+- 仅免费本地自托管的文档接口候选，不能用以代理售卖 API/代替供应商。所有真实厂商配置的适用条款、地域、缺测、限流及来源由 Kit 记录，账户/付费计划不自动使用；扩展分支、合成验收和正式发布需单独核验。

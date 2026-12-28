@@ -29,8 +29,11 @@ type queryWindow struct {
 	Mode            string `json:"mode"`
 	StartOffsetDays int    `json:"start_offset_days"`
 	EndOffsetDays   int    `json:"end_offset_days"`
+	StartParam      string `json:"start_param,omitempty"`
+	EndParam        string `json:"end_param,omitempty"`
 }
 type energyConfig struct {
+	BrightSkyForecast    bool            `json:"brightsky_forecast,omitempty"`
 	LockAuth             bool            `json:"lock_auth,omitempty"`
 	SourceID             string          `json:"source_id"`
 	ProviderID           string          `json:"provider_id"`
@@ -55,6 +58,7 @@ type energyConfig struct {
 	Region               string          `json:"region,omitempty"`
 	MarketTimezone       string          `json:"market_timezone,omitempty"`
 	RecordMode           string          `json:"record_mode,omitempty"`
+	RollingFromUTC       bool            `json:"rolling_from_utc,omitempty"`
 	QueryWindow          *queryWindow    `json:"query_window,omitempty"`
 	RootGuards           []responseGuard `json:"root_guards,omitempty"`
 	RecordGuards         []responseGuard `json:"record_guards,omitempty"`
@@ -89,13 +93,29 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 	if len(b) > 16384 {
 		return c, errors.New("energy_config exceeds size limit")
 	}
-	d := json.NewDecoder(strings.NewReader(string(b)))
-	d.DisallowUnknownFields()
-	if e := d.Decode(&c); e != nil {
-		return c, errors.New("invalid energy_config fields or syntax")
+	profile, compact, compactErr := compactReviewedProfile(b)
+	if compactErr != nil {
+		return c, compactErr
 	}
-	if e := d.Decode(new(any)); e != io.EOF {
-		return c, errors.New("energy_config must be one JSON object")
+	if compact {
+		if e := validateCompactEnvelope(voucher); e != nil {
+			return c, e
+		}
+		var e error
+		c, e = reviewedProfile(profile.ID)
+		if e != nil {
+			return c, e
+		}
+		profile.apply(&c)
+	} else {
+		d := json.NewDecoder(strings.NewReader(string(b)))
+		d.DisallowUnknownFields()
+		if e := d.Decode(&c); e != nil {
+			return c, errors.New("invalid energy_config fields or syntax")
+		}
+		if e := d.Decode(new(any)); e != io.EOF {
+			return c, errors.New("energy_config must be one JSON object")
+		}
 	}
 	// Secrets supplied via protected tenant voucher fields only. Reject credentials embedded into config.
 	if c.Auth.Username != "" || c.Auth.Password != "" || c.Auth.Token != "" {
@@ -117,6 +137,9 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 		c.Auth.HeaderName = x
 	}
 	if e := c.validate(); e != nil {
+		return c, e
+	}
+	if e := validateReviewedConfig(c); e != nil {
 		return c, e
 	}
 	return c, nil
@@ -226,6 +249,10 @@ func (c *energyConfig) validate() error {
 	}
 	switch c.RecordMode {
 	case "array", "object":
+	case "timestamp_map":
+		if c.EndPath != "" || c.UnitPath != "" || len(c.RecordGuards) > 0 || c.StartPath != "/start" || c.ValuePath != "/value" {
+			return errors.New("timestamp_map requires numeric keyed values, fixed duration, /start and /value, root guards only")
+		}
 	case "parallel_arrays":
 		if c.RecordsPath != "" || c.EndPath != "" || c.UnitPath != "" || len(c.RecordGuards) > 0 {
 			return errors.New("parallel_arrays require root start/value arrays, explicit duration and root unit guard")
@@ -233,16 +260,32 @@ func (c *energyConfig) validate() error {
 	default:
 		return errors.New("invalid record_mode")
 	}
+	if c.RollingFromUTC {
+		if c.QueryWindow != nil || strings.Count(u.Path, "/__from_utc__/") != 1 || u.RawPath != "" || c.Auth.Type != "none" || u.RawQuery != "" {
+			return errors.New("rolling UTC path requires one marker, no query/window or auth")
+		}
+	} else if strings.Contains(u.Path, "/__from_utc__/") {
+		return errors.New("rolling UTC path marker requires explicit mode")
+	}
 	if c.QueryWindow != nil {
 		w := c.QueryWindow
-		if w.Mode != "local_date" && w.Mode != "unix_ms" {
+		if w.Mode != "local_date" && w.Mode != "unix_ms" && w.Mode != "rfc3339" {
 			return errors.New("unsupported query window")
 		}
 		if w.StartOffsetDays < -7 || w.EndOffsetDays > 7 || w.StartOffsetDays >= w.EndOffsetDays || w.EndOffsetDays-w.StartOffsetDays > 7 {
 			return errors.New("invalid day window")
 		}
-		if u.Query().Has("start") || u.Query().Has("end") {
+		a, b := w.names()
+		if !(a == "start" && b == "end" && (w.Mode == "local_date" || w.Mode == "unix_ms") || a == "period_from" && b == "period_to" && w.Mode == "rfc3339" || a == "date" && b == "last_date" && w.Mode == "local_date") {
+			return errors.New("unsupported query parameter pair/mode")
+		}
+		if u.Query().Has(a) || u.Query().Has(b) {
 			return errors.New("dynamic query window conflicts with static query")
+		}
+	}
+	if c.BrightSkyForecast {
+		if e := validateBrightSky(c, u); e != nil {
+			return e
 		}
 	}
 	if len(c.RootGuards) > 16 || len(c.RecordGuards) > 16 {
@@ -258,9 +301,9 @@ func (c *energyConfig) validate() error {
 				return errors.New("invalid response guard expected value")
 			}
 			switch value.(type) {
-			case string, bool, float64:
+			case string, bool, float64, nil:
 			default:
-				return errors.New("guard equality must compare scalar string/boolean/number")
+				return errors.New("guard equality must compare scalar string/boolean/number/null")
 			}
 		}
 	}
@@ -268,7 +311,7 @@ func (c *energyConfig) validate() error {
 		c.TimestampMode = "rfc3339"
 	}
 	switch c.TimestampMode {
-	case "rfc3339", "unix", "unix_ms", "local":
+	case "rfc3339", "iso_minute", "unix", "unix_ms", "local":
 	default:
 		return errors.New("unsupported timestamp mode")
 	}
@@ -302,10 +345,19 @@ func (c *energyConfig) validate() error {
 	}
 	return nil
 }
+func (w *queryWindow) names() (string, string) {
+	if w.StartParam == "" && w.EndParam == "" {
+		return "start", "end"
+	}
+	return w.StartParam, w.EndParam
+}
 func unitConversion(metric, input string) (unit string, scale, offset float64, err error) {
 	fail := errors.New("unsupported or mismatched metric/unit; no implicit currency or CO2 basis conversion")
 	switch metric {
 	case "price":
+		if input == "GBp/kWh" {
+			return "GBP/kWh", .01, 0, nil
+		}
 		m := currencyUnit.FindStringSubmatch(input)
 		if m == nil {
 			return "", 0, 0, fail

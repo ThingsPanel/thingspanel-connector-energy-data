@@ -14,11 +14,17 @@ mkdir -m 700 -p "$TP819_LAB_DIR" "$TP819_EVIDENCE" "$BASE/private"
 E="$TP819_EVIDENCE/acceptance.txt"
 : > "$E"
 STAGE=initialization
+export P014_DIAG_ORIGIN=$(date +%s)
 note(){ printf '%s\n' "$*" | tee -a "$E"; }
 step(){ STAGE="$1"; shift; note "START $STAGE"; "$@" > "$BASE/private/$STAGE.log" 2>&1; note "PASS $STAGE"; }
 finish(){
   rc=$?; set +e
-  if ((rc)); then note "FAIL $STAGE exit=$rc (private logs withheld; no later acceptance gates claimed)"; fi
+  if ((rc)); then
+    note "FAIL $STAGE exit=$rc (private logs withheld; no later acceptance gates claimed)"
+    if [[ "$STAGE" == pull-official-images && -f "$BASE/private/$STAGE.log" ]]; then
+      python3 "$CI/pull_diagnostics.py" "$BASE/private/$STAGE.log" >> "$E" 2>/dev/null || note 'DIAG official-image-pull service=unattributed ref=unknown category=classifier-unavailable'
+    fi
+  fi
   if [[ -f "$TP819_LAB_DIR/docker-compose.yml" && -f "$TP819_LAB_DIR/.env" ]]; then
     if [[ "$STAGE" == start-official-stack ]]; then
       (cd "$TP819_LAB_DIR" && python3 - <<'PYDIAG'
@@ -32,6 +38,9 @@ PYDIAG
       ) 2>/dev/null >> "$E" || true
     fi
     (cd "$TP819_LAB_DIR" && docker compose ps --format '{{.Service}} {{.State}} {{.Health}}') 2>/dev/null >> "$E"
+  fi
+  if [[ -f "$BASE/private/install.log" ]]; then
+    python3 "$CI/diagnostic_evidence.py" collect >> "$E" 2>/dev/null || note 'P014 diagnostic observer: unavailable; no success inferred'
   fi
   # Runner is ephemeral; stopping only this uniquely named disposable stack.
   docker rm -f "$TP819_PROJECT-simulator" > /dev/null 2>&1 || true
@@ -86,7 +95,12 @@ for p in [*root.glob('notification-*.pem'),root/'internal.key']:
  assert s.st_uid==0 and stat.S_IMODE(s.st_mode)==0o600,p.name
 PYOWN
 note 'PASS native Linux private file ownership (broker 1883:1883; root-only notification identities)'
-step pull-official-images docker compose pull
+# Acquisition strategy only: serial official pinned digests; no retry or
+# replacement and no raw registry/config text reaches the artifact.
+STAGE=pull-official-images
+note "START $STAGE"
+python3 "$CI/pull_serial.py" >> "$E" 2> "$BASE/private/pull-serial-stderr.log"
+note "PASS $STAGE"
 step native-bootstrap python3 config/native/prepare.py --bootstrap
 step start-official-stack docker compose up -d --pull never --wait --wait-timeout 360
 step verify-official-platform python3 config/native/prepare.py --verify
@@ -131,7 +145,7 @@ mkdir -m 700 "$BASE/private/cert" "$BASE/private/lab-image"
 mkdir -m 755 "$BASE/private/fixture"
 step fixture-ca openssl req -x509 -newkey rsa:2048 -nodes -keyout "$BASE/private/cert/ca.key" -out "$BASE/private/lab-image/ca.crt" -days 2 -subj /CN=TP819-P014-CI-Only
 step fixture-csr openssl req -newkey rsa:2048 -nodes -keyout "$BASE/private/fixture/server.key" -out "$BASE/private/cert/server.csr" -subj /CN=172.31.219.240
-printf 'subjectAltName=IP:172.31.219.240\nextendedKeyUsage=serverAuth\n' > "$BASE/private/cert/server.ext"
+printf 'subjectAltName=IP:172.31.219.240,DNS:api.brightsky.dev,DNS:api.carbonintensity.org.uk,DNS:api.energidataservice.dk,DNS:api.energy-charts.info\nextendedKeyUsage=serverAuth\n' > "$BASE/private/cert/server.ext"
 step fixture-cert openssl x509 -req -in "$BASE/private/cert/server.csr" -CA "$BASE/private/lab-image/ca.crt" -CAkey "$BASE/private/cert/ca.key" -CAserial "$BASE/private/cert/ca.srl" -CAcreateserial -out "$BASE/private/fixture/server.crt" -days 2 -extfile "$BASE/private/cert/server.ext"
 # Read permissions are limited by the private outer directory and isolated
 # read-only fixture mount. No private key enters the build context.
@@ -160,8 +174,10 @@ note "PASS local image $IMAGE linux/amd64; no labels/volumes/onbuild"
 step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
 python3 - "$CI/catalog-entry.json" "$BASE/private/catalog-entry.json" "$IMAGE" <<'PY'
-import json,sys
-p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]; json.dump(p,open(sys.argv[2],'w'))
+import json,sys,os
+p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]
+p['env'] += ['P014_DIAG_ONLY=1','P014_DIAG_ORIGIN='+os.environ['P014_DIAG_ORIGIN']]
+json.dump(p,open(sys.argv[2],'w'))
 PY
 step lab-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/private/trust/lab-only-key.pem" --out "$BASE/private/catalog" --version "$TP819_PROJECT" --plugin-file "$BASE/private/catalog-entry.json"
 step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/lab-only-root.pem" --catalog "$BASE/private/catalog/plugin-catalog.json"
@@ -169,7 +185,10 @@ step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BA
 step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./lab/simulator' -- "$REPO" "$BASE/private/simulator"
 # Container runs nonroot, so make only binary and synthetic fixture directory readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
-step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture,target=/fixture,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --network-alias api.brightsky.dev --network-alias api.carbonintensity.org.uk --network-alias api.energidataservice.dk --network-alias api.energy-charts.info --sysctl net.ipv4.ip_unprivileged_port_start=0 -e P014_STRICT_FIXTURE_ADDR=:443 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture,target=/fixture,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+# Verify the isolated aliases before any official plugin access. No public provider DNS lookup.
+step strict-fixture-dns docker exec "$TP819_PROJECT-simulator" sh -ec 'for name in api.brightsky.dev api.carbonintensity.org.uk api.energidataservice.dk api.energy-charts.info; do reply=$(nslookup "$name" 127.0.0.11); test "$(printf "%s\n" "$reply" | sed -n "/^Name:/,\$s/^Address: *//p")" = "172.31.219.240"; done'
+note 'PASS private DNS fixture aliases; TLS data acceptance below uses ephemeral test CA derivative ONLY'
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
 # Capture only fixed, non-secret install fields even on a failing activation.
@@ -187,18 +206,23 @@ set +e
 python3 "$CI/bind.py" > "$BASE/private/$STAGE.log" 2>&1
 bind_rc=$?
 set -e
-grep -E '^PASS (tariff|carbon|solar|actual) (access create|external identity discovery|native model config create|real discovery and bind API)$' "$BASE/private/$STAGE.log" >> "$E" || true
+grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual|solar-map|neso|octopus|brightsky|neso-region|neso-postcode|energinet-dk1|energinet-dk2|energycharts-de-lu) (access create|external identity discovery|native model config create|real discovery and bind API|official broker scope refresh)$' "$BASE/private/$STAGE.log" >> "$E" || true
+python3 "$CI/diagnostic_evidence.py" filter "$BASE/private/$STAGE.log" >> "$E" 2>/dev/null || note 'P014 diagnostic harness: unavailable; no success inferred'
 if ((bind_rc)); then exit "$bind_rc"; fi
 note "PASS $STAGE"
+python3 "$CI/diagnostic_evidence.py" scope final before >> "$E" 2>/dev/null || note 'P014 diagnostic harness: unavailable; no success inferred'
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
+python3 "$CI/diagnostic_evidence.py" scope final after >> "$E" 2>/dev/null || note 'P014 diagnostic harness: unavailable; no success inferred'
 STAGE=actual-readback-unbind
 set +e
 python3 "$CI/readback.py" > "$BASE/private/readback.log" 2>&1
 readback_rc=$?
 set -e
 # Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
-grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual) (bound device discovery|baseline current values|recovery current values|history baseline and recovery|online state|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
+grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual|solar-map|neso|octopus|brightsky|neso-region|neso-postcode|energinet-dk1|energinet-dk2|energycharts-de-lu) (bound device discovery|baseline current values|recovery current values|history baseline and recovery|initial current next provenance and intervals|initial history same observation|online state|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
+grep -E '^DIAG (brightsky|neso-region|neso-postcode|energinet-dk1|energinet-dk2|energycharts-de-lu) (api-or-shape|no-current-telemetry|missing-provenance-fields|provenance-mismatch|interval-count-or-gap|source-freshness|series-shape|series-value-or-interval|selection-flags|sample-freshness|selection-window|selection-value-or-interval)$' "$BASE/private/readback.log" >> "$E" || true
+python3 "$CI/diagnostic_evidence.py" filter "$BASE/private/readback.log" >> "$E" 2>/dev/null || note 'P014 diagnostic harness: unavailable; no success inferred'
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-unbind'
-note 'PASS four fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
+note 'PASS seven original fixture profiles baseline/recovery and six new exact-rate initial profiles: real tenant discovery, binding, current/history, online and unbind verified; new profile phase-change not tested'
 note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'

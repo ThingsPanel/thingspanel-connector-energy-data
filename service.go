@@ -29,13 +29,17 @@ type pollState struct {
 	err       error
 }
 type binding struct {
-	config     energyConfig
-	raw        map[string]any
-	token      string
-	remoteID   string
-	generation uint64
-	lastSeq    uint64
-	client     mqtt.Client
+	config        energyConfig
+	raw           map[string]any
+	token         string
+	remoteID      string
+	generation    uint64
+	lastSeq       uint64
+	retrySeq      uint64
+	retryAttempts int
+	retryAfter    time.Time
+	retryDeadline time.Time
+	client        mqtt.Client
 }
 type handler struct {
 	allowedCIDRs    []*net.IPNet
@@ -47,6 +51,7 @@ type handler struct {
 	reconcile       chan struct{}
 	nextGeneration  uint64
 	publishOverride func(string, string, map[string]any, bool) error
+	diagnostic      *stageDiagnostic
 }
 
 func newHandler(info sdk.ConnectorInfo) *handler {
@@ -68,7 +73,7 @@ func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
 	return sdk.FormConfig{
 		Schema: map[string]any{
 			"type": "object", "title": "能源时序数据（只读）", "properties": map[string]any{
-				"energy_config":    map[string]any{"title": "能源数据源 JSON 配置", "type": "string", "description": "粘贴能源数据源 energy_config JSON；不要填入实际密钥。"},
+				"energy_config":    map[string]any{"title": "能源数据源 JSON 配置", "type": "string", "description": "粘贴能源数据源 energy_config JSON；已核验 D012/D014 可粘贴 {\"profile\":\"D014/DE-LU\"} 等内置配置选择器，可选 interval_seconds 和 min_request_gap_seconds 只能降低请求频率，timeout_seconds 范围 1–30；不要填入实际密钥。"},
 				"auth_type":        map[string]any{"title": "认证方式（可选覆盖模板）", "type": "string", "enum": []string{"none", "basic", "bearer", "header"}},
 				"auth_username":    map[string]any{"title": "认证用户名", "type": "string"},
 				"auth_password":    map[string]any{"title": "Basic 密码", "type": "string", "inputType": "password"},
@@ -199,7 +204,16 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 	if err != nil {
 		return sdk.DeviceListResponse{}, err
 	}
-	samples, _, err := state.samplesDue(ctx, c)
+	samples, seq, err := state.samplesDue(ctx, c)
+	if h.diagnostic != nil {
+		stage := "discovery-invalid"
+		if err == nil && len(samples) > 0 && samples[0].Err == nil {
+			stage = "discovery-valid"
+		}
+		h.mu.Lock()
+		h.diagnostic.record(c, 0, seq, 0, stage)
+		h.mu.Unlock()
+	}
 	if err != nil {
 		return sdk.DeviceListResponse{}, err
 	}
@@ -267,6 +281,7 @@ func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error
 	}
 	h.nextGeneration++
 	h.bound[req.DeviceID] = &binding{config: c, raw: clone(req.DeviceConfig), remoteID: remote, token: req.AccessToken, generation: h.nextGeneration}
+	h.observe(h.bound[req.DeviceID], 0, "binding-applied")
 	if oldKey != "" && oldKey != groupKey(c) {
 		h.dropUnusedLocked(oldKey)
 	}
@@ -298,6 +313,7 @@ func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest)
 	}
 	delete(h.bound, req.DeviceID)
 	if old != nil {
+		h.observe(old, 0, "binding-removed")
 		h.dropUnusedLocked(groupKey(old.config))
 	}
 	return nil
@@ -415,6 +431,20 @@ func (h *handler) runTelemetry(ctx context.Context) {
 	}
 }
 func (h *handler) runJob(ctx context.Context, j pollJob) {
+	// A queued snapshot can outlive a removed/replaced binding. Do not initiate
+	// even an otherwise eligible provider read when all its generations vanished.
+	h.mu.Lock()
+	live := false
+	for _, entry := range j.bindings {
+		if b := h.bound[entry.id]; b != nil && b.generation == entry.generation {
+			live = true
+			break
+		}
+	}
+	h.mu.Unlock()
+	if !live || ctx.Err() != nil {
+		return
+	}
 	st, err := h.stateFor(j.cfg)
 	if err != nil {
 		return
@@ -441,12 +471,44 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 		h.mu.Lock()
 		b := h.bound[entry.id]
 		if b != nil && b.generation == entry.generation && b.lastSeq != seq {
-			// Mark each attempt once. On later requests the next poll retries a failed MQTT session.
-			b.lastSeq = seq
-			if err := h.publishLocked(entry.id, b, payload, online); err != nil {
-				slog.Warn("MQTT telemetry/status publish failed")
-			} else if !online {
-				slog.Warn("upstream poll or mapping unavailable")
+			// Keep provider polling and transport retry separate. A definitive
+			// successful send advances lastSeq; a failed or uncertain broker ACK
+			// permits bounded re-delivery of the same current cached observation.
+			// QoS1 is at-least-once, not an exactly-once delivery guarantee.
+			now := time.Now()
+			if b.retrySeq != seq {
+				b.retrySeq = seq
+				b.retryAttempts = 0
+				b.retryAfter = time.Time{}
+				b.retryDeadline = now.Add(time.Minute)
+			}
+			fresh := !online || (!s.Observed.After(now) && now.Sub(s.Observed) <= time.Duration(j.cfg.IntervalSeconds)*time.Second)
+			if h.diagnostic != nil {
+				if !online {
+					h.observe(b, seq, "sample-invalid")
+				} else if !fresh {
+					h.observe(b, seq, "sample-expired")
+				} else {
+					h.observe(b, seq, "sample-valid")
+				}
+				if !now.Before(b.retryDeadline) || b.retryAttempts >= 6 {
+					h.observe(b, seq, "retry-expired")
+				}
+			}
+			if fresh && b.retryAttempts < 6 && !now.Before(b.retryAfter) && now.Before(b.retryDeadline) {
+				b.retryAttempts++
+				if err := h.publishLocked(entry.id, b, payload, online); err != nil {
+					// Minimum gap starts after the completed failed attempt. No
+					// forced GET, no older sequence replay, no changed observation.
+					b.retryAfter = time.Now().Add(5 * time.Second)
+					slog.Warn("MQTT telemetry/status publish failed")
+				} else {
+					b.lastSeq = seq
+					h.observe(b, seq, "delivery-marked")
+					if !online {
+						slog.Warn("upstream poll or mapping unavailable")
+					}
+				}
 			}
 		}
 		h.mu.Unlock()
@@ -466,20 +528,44 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 		}
 		opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("energy-data-" + id).SetUsername(b.token).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false)
 		c := mqtt.NewClient(opts)
+		h.observe(b, b.retrySeq, "connect-attempt")
 		tok := c.Connect()
-		if !tok.WaitTimeout(6*time.Second) || tok.Error() != nil {
+		done := tok.WaitTimeout(6 * time.Second)
+		if !done || tok.Error() != nil {
+			if h.diagnostic != nil {
+				if done {
+					h.observe(b, b.retrySeq, diagnosticConnectOutcome(true, tok.Error()))
+				} else {
+					h.observe(b, b.retrySeq, "connect-timeout")
+				}
+			}
 			c.Disconnect(100)
 			return errors.New("MQTT connect failed")
 		}
 		b.client = c
+		h.observe(b, b.retrySeq, "connect-ok")
+	} else {
+		h.observe(b, b.retrySeq, "connect-reused")
 	}
 	send := func(topic string, msg []byte) error {
+		kind := "status"
+		if topic == "devices/telemetry" {
+			kind = "telemetry"
+		}
+		h.observe(b, b.retrySeq, kind+"-attempt")
 		t := b.client.Publish(topic, 1, false, msg)
-		if !t.WaitTimeout(5*time.Second) || t.Error() != nil {
+		done := t.WaitTimeout(5 * time.Second)
+		if !done || t.Error() != nil {
+			if done {
+				h.observe(b, b.retrySeq, kind+"-token-error")
+			} else {
+				h.observe(b, b.retrySeq, kind+"-token-timeout")
+			}
 			b.client.Disconnect(100)
 			b.client = nil
 			return errors.New("MQTT publish failed")
 		}
+		h.observe(b, b.retrySeq, kind+"-token-ok")
 		return nil
 	}
 	status := []byte("0")

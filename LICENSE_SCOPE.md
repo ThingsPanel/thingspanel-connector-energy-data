@@ -23,3 +23,17 @@ vendor API access, fee waiver, real-device compatibility or marketplace
 approval is implied. Provider-specific usage and redistribution restrictions
 apply independently to actual network/data access. Historical test evidence
 at older revisions remains unchanged; new image requires new platform evidence.
+
+The proposed D006-only Bright Sky source-join guard, its original synthetic
+tests, and free D006/D033 operator configuration examples in this review
+are incremental first-party free-base work under the existing Apache-2.0
+scope. This does not alter historical grants, enlarge any third-party
+license, authorize vendor data resale, or transfer external API rights.
+The separate paid or rights-pending candidates remain excluded.
+
+The reviewed incremental D012/D014 compact profile selectors, source guards,
+synthetic fixture tests and shared quota handling, and the bounded cached
+telemetry transport recovery tests, are first-party free-base code under the
+same existing Apache-2.0 scope. They do not include or enlarge any supplier
+data license, external access, redistribution rights, paid provider or
+previously frozen project. Official old version evidence remains unchanged.
