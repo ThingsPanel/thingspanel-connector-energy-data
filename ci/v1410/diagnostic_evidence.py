@@ -79,12 +79,19 @@ def collect():
     try:
         agent='tp-agent-'+os.environ['TP819_PROJECT']
         if not re.fullmatch('tp-agent-tp819-ci-[0-9]+-[0-9]+',agent): raise ValueError()
-        row=json.loads(cmd('docker','exec',agent,'cat','/run/agent/state/state.json.activation')).get('instances',{}).get('energy-data',{})
+        ledger=json.loads(cmd('docker','exec',agent,'cat','/run/agent/state/state.json.activation'))
+        if not isinstance(ledger,dict) or not isinstance(ledger.get('instances'),dict): raise ValueError()
+        row=ledger['instances'].get('energy-data')
+        if not isinstance(row,dict): raise ValueError()
         cid=row.get('container_id','');name=row.get('container_name','')
         if not re.fullmatch('[0-9a-f]{64}',cid) or not re.fullmatch('tp-agent-prepared-[0-9a-f]{40}',name): raise ValueError()
         if cmd('docker','inspect','--format','{{.Id}}',cid).strip()!=cid:raise ValueError()
-        # Runner is disposable, bounded logs; never forward raw lines.
-        rows=list(filter_observations(cmd('docker','logs','--tail','4000',cid)))
+        # Docker relays container stderr separately; the Go observer writes
+        # there. Capture both streams privately for THIS command only, then
+        # accept only fixed sanitized records. Other commands suppress stderr.
+        raw=subprocess.check_output(('docker','logs','--tail','4000',cid),
+                                    stderr=subprocess.STDOUT,text=True,timeout=5)
+        rows=list(filter_observations(raw))
         print(*rows,sep='\n') if rows else print('P014 diagnostic observer: no verified stage records')
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
         print('P014 diagnostic observer: unavailable; no success inferred')
