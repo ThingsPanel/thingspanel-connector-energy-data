@@ -46,6 +46,23 @@ func main() {
 		var vals []float64
 		var unit string
 		switch k {
+		case "smartcontrol":
+			if r.URL.RawQuery != "" || r.Header.Get("Authorization") != "" {
+				w.WriteHeader(400)
+				return
+			}
+			a := time.Unix(s.Anchor, 0)
+			vals := []float64{0, -5, 12}
+			if s.Phase == "recovery" {
+				vals = []float64{-12.5, 8, 12}
+			}
+			rows := []map[string]any{}
+			for i, v := range vals {
+				rows = append(rows, map[string]any{"date": a.Add(time.Duration(i) * 15 * time.Minute).In(loc).Format(time.RFC3339), "value": v})
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"tariff": "EPEXSPOTAT", "unit": "ct/kWh", "interval": 15, "data": rows})
+			return
 		case "tariff":
 			vals = []float64{0, -50, 120}
 			unit = "EUR/MWh"
