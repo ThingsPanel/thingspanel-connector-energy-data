@@ -176,6 +176,17 @@ func fetch(ctx context.Context, client *http.Client, c energyConfig, u *url.URL,
 				e.retryAfter = time.Duration(n) * time.Second
 			} else if t, err := http.ParseTime(retry); err == nil && t.After(now) {
 				e.retryAfter = t.Sub(now)
+			} else if reviewedD014Rate(c) {
+				// D014 must also honor an explicit longer delta-seconds value.
+				// Saturate only beyond Go's representable duration, not to 24h.
+				digits := retry != "" && strings.IndexFunc(retry, func(r rune) bool { return r < '0' || r > '9' }) == -1
+				if digits {
+					if n, err := strconv.ParseUint(retry, 10, 64); err == nil && n > 0 && n <= uint64(math.MaxInt64)/uint64(time.Second) {
+						e.retryAfter = time.Duration(n) * time.Second
+					} else if err != nil || n > uint64(math.MaxInt64)/uint64(time.Second) {
+						e.retryAfter = time.Duration(math.MaxInt64)
+					}
+				}
 			}
 		}
 		return nil, e

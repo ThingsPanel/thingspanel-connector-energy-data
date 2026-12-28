@@ -93,13 +93,29 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 	if len(b) > 16384 {
 		return c, errors.New("energy_config exceeds size limit")
 	}
-	d := json.NewDecoder(strings.NewReader(string(b)))
-	d.DisallowUnknownFields()
-	if e := d.Decode(&c); e != nil {
-		return c, errors.New("invalid energy_config fields or syntax")
+	profile, compact, compactErr := compactReviewedProfile(b)
+	if compactErr != nil {
+		return c, compactErr
 	}
-	if e := d.Decode(new(any)); e != io.EOF {
-		return c, errors.New("energy_config must be one JSON object")
+	if compact {
+		if e := validateCompactEnvelope(voucher); e != nil {
+			return c, e
+		}
+		var e error
+		c, e = reviewedProfile(profile.ID)
+		if e != nil {
+			return c, e
+		}
+		profile.apply(&c)
+	} else {
+		d := json.NewDecoder(strings.NewReader(string(b)))
+		d.DisallowUnknownFields()
+		if e := d.Decode(&c); e != nil {
+			return c, errors.New("invalid energy_config fields or syntax")
+		}
+		if e := d.Decode(new(any)); e != io.EOF {
+			return c, errors.New("energy_config must be one JSON object")
+		}
 	}
 	// Secrets supplied via protected tenant voucher fields only. Reject credentials embedded into config.
 	if c.Auth.Username != "" || c.Auth.Password != "" || c.Auth.Token != "" {
@@ -121,6 +137,9 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 		c.Auth.HeaderName = x
 	}
 	if e := c.validate(); e != nil {
+		return c, e
+	}
+	if e := validateReviewedConfig(c); e != nil {
 		return c, e
 	}
 	return c, nil

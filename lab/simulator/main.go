@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -219,6 +220,42 @@ func strictFixture(loc *time.Location) http.Handler {
 			}
 			out["data"] = rows
 			json.NewEncoder(w).Encode(map[string]any{"data": out})
+		case "api.energidataservice.dk":
+			if r.URL.Path != "/dataset/CO2EmisProg" {
+				w.WriteHeader(400)
+				return
+			}
+			q := r.URL.Query()
+			area := ""
+			for _, a := range []string{"DK1", "DK2"} {
+				expect := url.Values{"start": {"now"}, "startOffset": {"-PT15M"}, "filter": {fmt.Sprintf(`{"PriceArea":["%s"]}`, a)}}
+				if q.Encode() == expect.Encode() {
+					area = a
+				}
+			}
+			if area == "" {
+				w.WriteHeader(400)
+				return
+			}
+			start := now.UTC().Truncate(5 * time.Minute)
+			vals := []float64{0, 120, 121, 122, 123, 124, 125, 126}
+			if area == "DK2" {
+				vals = []float64{10, 220, 221, 222, 223, 224, 225, 226}
+			}
+			rows := []map[string]any{}
+			for i, v := range vals {
+				rows = append(rows, map[string]any{"Minutes5UTC": start.Add(time.Duration(i) * 5 * time.Minute).Format("2006-01-02T15:04:05"), "PriceArea": area, "CO2Emission": v})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"dataset": "CO2EmisProg", "records": rows, "total": len(rows), "limit": len(rows)})
+		case "api.energy-charts.info":
+			date := now.In(loc)
+			expect := url.Values{"bzn": {"DE-LU"}, "start": {date.Format("2006-01-02")}, "end": {date.AddDate(0, 0, 1).Format("2006-01-02")}}
+			if r.URL.Path != "/price" || r.URL.Query().Encode() != expect.Encode() {
+				w.WriteHeader(400)
+				return
+			}
+			start := now.UTC().Truncate(15 * time.Minute)
+			json.NewEncoder(w).Encode(map[string]any{"license_info": "CC BY 4.0 (creativecommons.org/licenses/by/4.0) from Bundesnetzagentur | SMARD.de", "unit": "EUR / MWh", "deprecated": false, "unix_seconds": []int64{start.Unix(), start.Add(15 * time.Minute).Unix(), start.Add(30 * time.Minute).Unix()}, "price": []float64{0, -50, 120}})
 		default:
 			w.WriteHeader(400)
 		}

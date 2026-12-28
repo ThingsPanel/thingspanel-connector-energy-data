@@ -54,4 +54,22 @@ func TestStrictSyntheticFixture(t *testing.T) {
 	check("GET", root+"regionid/12", 400)
 	check("GET", root+"postcode/RG42", 400)
 	check("GET", root+"regionid/13?extra=1", 400)
+
+	for _, area := range []string{"DK1", "DK2"} {
+		query := url.Values{"start": {"now"}, "startOffset": {"-PT15M"}, "filter": {`{"PriceArea":["` + area + `"]}`}}
+		target := "https://api.energidataservice.dk/dataset/CO2EmisProg?" + query.Encode()
+		result := check("GET", target, 200)
+		rows := result["records"].([]any)
+		if result["total"] != float64(8) || len(rows) != 8 || rows[0].(map[string]any)["PriceArea"] != area {
+			t.Fatal("D012 exact area source")
+		}
+		check("GET", target+"&extra=1", 400)
+	}
+	priceQ := url.Values{"bzn": {"DE-LU"}, "start": {date.Format("2006-01-02")}, "end": {date.AddDate(0, 0, 1).Format("2006-01-02")}}
+	target := "https://api.energy-charts.info/price?" + priceQ.Encode()
+	price := check("GET", target, 200)
+	if price["license_info"] != "CC BY 4.0 (creativecommons.org/licenses/by/4.0) from Bundesnetzagentur | SMARD.de" || price["price"].([]any)[1] != float64(-50) {
+		t.Fatal("D014 exact licensed fixture")
+	}
+	check("GET", target+"&bzn=IL", 400)
 }

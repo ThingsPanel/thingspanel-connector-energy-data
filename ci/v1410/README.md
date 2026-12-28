@@ -33,3 +33,29 @@ claim**. Seven original fixture profiles retain baseline/recovery and history
 comparison. Negative and recovery normalization for new profiles remain
 independent local regression evidence. No formal image/public TLS data-chain
 claim from this lab run.
+
+Combined local review additionally adds **D012 DK1, D012 DK2 and D014 DE-LU**
+representative stock compact form cases. The normal existing textarea value
+is JSON string `{"profile":"D012/DK1"}`, `{"profile":"D012/DK2"}` or
+`{"profile":"D014/DE-LU"}`; outer service-access voucher bytes 46,46,48,
+respectively (well below the stock 999-byte limit). Do not fake a stock
+pass by silently shortening expanded full configuration or deleting provenance.
+
+Both Energi Data Service and Energy-Charts official hostnames are also private
+fixture aliases; DNS/IP SAN and normal lab-only CA TLS, exact /32 egress,
+no public calls. D012 real 900s polling/300s shared gap; DK1 binds first so
+other legacy bindings can occupy the real gap, then DK2 discovery may
+wait up to 360s without lowering rate; initial D012 receipt age bounded by
+its legitimate 900s interval, 5-minute UTC successive records retain the
+actual stored observation and selected values. D014 DE-LU uses exact
+3600s/60s and 15-minute EUR/MWh source, explicit licensed provenance;
+canonical quote unit EUR/kWh. No live data, no public TLS image claim.
+Three representative cases do not mean all 17 zones have stock accepted.
+
+For each of the six exact initial-only profiles, genuine official isolated
+broker scope synchronization is performed immediately after native binding
+so there is no avoidable 300s delay before the actual credentials/ACL are
+ready. Final official scope refresh retained for all profiles. This is
+the same documented stock scope_sync once operation, no custom ACL injection.
+Initial receipt failures emit only a fixed reason category (no data/credentials),
+preserving the actual failure evidence from the original e669378 run.

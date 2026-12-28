@@ -98,7 +98,7 @@ def initial_current(kind,info):
     if not all(values.get(k)==v for k,v in wanted.items()):return bad('provenance-mismatch')
     if not equal(values.get('interval_count'),len(exp['baseline'])) or not equal(values.get('gap_count'),exp['gaps']):return bad('interval-count-or-gap')
     fetched_at=parse_ts(values['fetched_at']); observed=parse_ts(values['observed_at'])
-    if abs(observed-fetched_at)>.01 or not 0<=time.time()-fetched_at<=300:
+    if abs(observed-fetched_at)>.01 or not 0<=time.time()-fetched_at<=exp.get("max_age",300):
         return bad("source-freshness")
     data=json.loads(values['series_json']) if isinstance(values['series_json'],str) else values['series_json']
     if not isinstance(data,list) or len(data)!=len(exp['baseline']):return bad('series-shape')
@@ -112,7 +112,7 @@ def initial_current(kind,info):
     # Select current/next by actual stored sample timestamp; boundary crossing
     # must not cause the harness to accept a fabricated requested value.
     ts=parse_ts(rows['current_value']['ts'])
-    if abs(time.time()-ts)>300:return bad("sample-freshness")
+    if abs(time.time()-ts)>exp.get("max_age",300):return bad("sample-freshness")
     current=[(v,first+off*duration) for v,off in zip(exp['baseline'],exp['offsets']) if first+off*duration<=ts<first+(off+1)*duration]
     nxt=[(v,first+off*duration) for v,off in zip(exp['baseline'],exp['offsets']) if first+off*duration>ts]
     if len(current)!=1 or not nxt:return bad("selection-window")

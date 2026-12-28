@@ -30,3 +30,10 @@ are incremental first-party free-base work under the existing Apache-2.0
 scope. This does not alter historical grants, enlarge any third-party
 license, authorize vendor data resale, or transfer external API rights.
 The separate paid or rights-pending candidates remain excluded.
+
+The reviewed incremental D012/D014 compact profile selectors, source guards,
+synthetic fixture tests and shared quota handling, and the bounded cached
+telemetry transport recovery tests, are first-party free-base code under the
+same existing Apache-2.0 scope. They do not include or enlarge any supplier
+data license, external access, redistribution rights, paid provider or
+previously frozen project. Official old version evidence remains unchanged.

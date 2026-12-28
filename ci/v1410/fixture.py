@@ -10,8 +10,14 @@ from datetime import datetime
 ROOT=Path(__file__).resolve().parents[2]
 IP='172.31.219.240'
 RECOVERY_KINDS=('tariff','carbon','solar','actual','solar-map','neso','octopus')
-INITIAL_KINDS=('brightsky','neso-region','neso-postcode')
+INITIAL_BASE=('brightsky','neso-region','neso-postcode')
+CANONICAL_SELECTORS={'energinet-dk1':'D012/DK1','energinet-dk2':'D012/DK2','energycharts-de-lu':'D014/DE-LU'}
+CANONICAL_KINDS=tuple(CANONICAL_SELECTORS)
+INITIAL_KINDS=INITIAL_BASE+CANONICAL_KINDS
 KINDS=RECOVERY_KINDS+INITIAL_KINDS
+# Start DK1 first to occupy the shared 300s group while seven legacy models bind.
+# The second DK profile waits only through the real limiter, no faster settings.
+BIND_KINDS=('energinet-dk1',)+RECOVERY_KINDS+('energinet-dk2','energycharts-de-lu')+INITIAL_BASE
 CONFIGS={'brightsky':'D006-brightsky-berlin.candidate.json','neso-region':'D033-region13.pr17.json','neso-postcode':'D033-postcode-RG41.pr17.json'}
 EXPECTED={
  'tariff': {'baseline':[0,-.05,.12],'recovery':[-.125,.08,.12],'unit':'EUR/kWh','series_type':'scheduled','metric':'price'},
@@ -26,12 +32,23 @@ EXPECTED.update({
  'brightsky':{'baseline':[0,-2.5,4],'unit':'C','series_type':'forecast','metric':'temperature','duration':3600,'offsets':[0,1,3],'gaps':1},
  'neso-region':{'baseline':[0,80,100],'unit':'gCO2/kWh','series_type':'forecast','metric':'carbon_intensity','duration':1800,'offsets':[0,1,2],'gaps':0},
  'neso-postcode':{'baseline':[10,90,110],'unit':'gCO2/kWh','series_type':'forecast','metric':'carbon_intensity','duration':1800,'offsets':[0,1,2],'gaps':0},
+ 'energinet-dk1':{'baseline':[0,120,121,122,123,124,125,126],'unit':'gCO2/kWh','series_type':'forecast','metric':'carbon_intensity','duration':300,'offsets':list(range(8)),'gaps':0,'max_age':900},
+ 'energinet-dk2':{'baseline':[10,220,221,222,223,224,225,226],'unit':'gCO2/kWh','series_type':'forecast','metric':'carbon_intensity','duration':300,'offsets':list(range(8)),'gaps':0,'max_age':900},
+ 'energycharts-de-lu':{'baseline':[0,-.05,.12],'unit':'EUR/kWh','series_type':'scheduled','metric':'price','duration':900,'offsets':[0,1,2],'gaps':0},
 })
 def config_for(kind):
+    if kind in CANONICAL_KINDS:
+        path={'energinet-dk1':'D012-energinet-co2/dk1.json','energinet-dk2':'D012-energinet-co2/dk2.json','energycharts-de-lu':'D014-energy-charts/de-lu.json'}[kind]
+        return json.loads((ROOT/'provider-configs'/'v1'/path).read_text())['energy_config']
     return json.loads((ROOT/'provider-configs'/'review'/CONFIGS[kind]).read_text())['energy_config']
 def source_for(kind):
     return config_for(kind)['source_id'] if kind in INITIAL_KINDS else 'ci-'+kind
 def voucher_for(kind):
+    if kind in CANONICAL_KINDS:
+        # Same compact JSON text form real users fill, not oversized expanded voucher.
+        voucher=json.dumps({'energy_config':json.dumps({'profile':CANONICAL_SELECTORS[kind]},separators=(',',':'))},separators=(',',':'))
+        assert len(voucher)<=999
+        return voucher
     if kind in INITIAL_KINDS:
         # Exact supported operator config, including genuine host names and rates.
         # Docker-only DNS aliases and private CA isolate the synthetic fixture.
