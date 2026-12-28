@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read real platform state only; no DB or MQTT injection."""
 from lab_api import *
-from fixture import KINDS, EXPECTED, parse_ts, phase_write
+from fixture import KINDS, RECOVERY_KINDS, INITIAL_KINDS, EXPECTED, config_for, parse_ts, phase_write
 import math
 
 _,tenant=init()
@@ -73,6 +73,51 @@ def current(kind,info,phase,prev=None):
         return None
     return {'ts':ts}
 
+def initial_current(kind,info):
+    """Exact new config, no lowered polling interval, no phase-change claim."""
+    did=info['device_id']
+    fetched=api('GET','/api/v1/telemetry/datas/current/'+did,tenant)
+    if not isinstance(fetched,list):return None
+    rows={r['key']:r for r in fetched if r.get('device_id')==did and r.get('ts') is not None}
+    values={k:r.get('value') for k,r in rows.items()}
+    cfg=config_for(kind);exp=EXPECTED[kind];duration=exp['duration']
+    wanted={'provider_id':cfg['provider_id'],'source_id':cfg['source_id'],'region':cfg['region'],
+            'metric':exp['metric'],'series_type':exp['series_type'],'unit':exp['unit'],
+            'source_timezone':cfg['timezone'],'market_timezone':cfg['market_timezone'],
+            'attribution':cfg['attribution'],'data_license':cfg['data_license'],'data_source_url':cfg['data_source_url'],
+            'data_changes':('Forecast sources only; ended/null records omitted; source times normalized to UTC; no interpolation'
+                            if kind=='brightsky' else 'Source periods normalized to UTC; values converted to canonical units; no interpolation')}
+    if not all(values.get(k)==v for k,v in wanted.items()) or not equal(values.get('interval_count'),len(exp['baseline'])) or not equal(values.get('gap_count'),exp['gaps']):
+        return None
+    fetched_at=parse_ts(values['fetched_at']); observed=parse_ts(values['observed_at'])
+    if abs(observed-fetched_at)>.01 or not 0<=time.time()-fetched_at<=300:
+        return None
+    data=json.loads(values['series_json']) if isinstance(values['series_json'],str) else values['series_json']
+    if not isinstance(data,list) or len(data)!=len(exp['baseline']):return None
+    # UTC period anchor is independent of returned values and based on the fresh
+    # provider receipt; UTC hour also aligns with Europe/Berlin civil hour.
+    first=math.floor(fetched_at/duration)*duration
+    for d,v,off in zip(data,exp['baseline'],exp['offsets']):
+        start=first+off*duration
+        if not equal(d.get('value'),v) or parse_ts(d['start'])!=start or parse_ts(d['end'])!=start+duration or not all(d[k].endswith('Z') for k in ('start','end')):return None
+    if values.get('has_current') is not True or values.get('has_next') is not True:return None
+    # Select current/next by actual stored sample timestamp; boundary crossing
+    # must not cause the harness to accept a fabricated requested value.
+    ts=parse_ts(rows['current_value']['ts'])
+    if abs(time.time()-ts)>300:return None
+    current=[(v,first+off*duration) for v,off in zip(exp['baseline'],exp['offsets']) if first+off*duration<=ts<first+(off+1)*duration]
+    nxt=[(v,first+off*duration) for v,off in zip(exp['baseline'],exp['offsets']) if first+off*duration>ts]
+    if len(current)!=1 or not nxt:return None
+    for label,(v,start) in (('current',current[0]),('next',nxt[0])):
+        if not equal(values.get(label+'_value'),v) or parse_ts(values[label+'_valid_from'])!=start or parse_ts(values[label+'_valid_to'])!=start+duration:return None
+    return {'ts':ts,'value':current[0][0]}
+
+def initial_history(kind,info,baseline):
+    rows=api('GET','/api/v1/telemetry/datas/history',tenant,query={'device_id':info['device_id'],'key':'current_value',
+              'start_time':anchor-120,'end_time':int(time.time())+1})
+    return isinstance(rows,list) and any(r.get('device_id')==info['device_id'] and r.get('key')=='current_value'
+        and r.get('ts') is not None and abs(parse_ts(r['ts'])-baseline['ts'])<.01 and equal(r.get('value'),baseline['value']) for r in rows)
+
 def online(info):
     row=api('GET','/api/v1/device/online/status/'+info['device_id'],tenant)
     return row.get('is_online')==1 and row.get('device_status')==1
@@ -92,9 +137,13 @@ def history(kind,info):
 
 for kind in KINDS:
     wait(kind,'bound device discovery',lambda:discovered(profiles[kind],True))
-baseline={kind:wait(kind,'baseline current values',lambda:current(kind,profiles[kind],'baseline')) for kind in KINDS}
+baseline={kind:wait(kind,'baseline current values',lambda:current(kind,profiles[kind],'baseline')) for kind in RECOVERY_KINDS}
+for kind in INITIAL_KINDS:
+    fresh=wait(kind,'initial current next provenance and intervals',lambda:initial_current(kind,profiles[kind]),seconds=300)
+    wait(kind,'initial history same observation',lambda:initial_history(kind,profiles[kind],fresh))
+    wait(kind,'online state',lambda:online(profiles[kind]))
 phase_write('recovery',anchor)
-for kind in KINDS:
+for kind in RECOVERY_KINDS:
     wait(kind,'recovery current values',lambda:current(kind,profiles[kind],'recovery',baseline[kind]))
     wait(kind,'history baseline and recovery',lambda:history(kind,profiles[kind]))
     wait(kind,'online state',lambda:online(profiles[kind]))

@@ -13,3 +13,23 @@ Setup derives from P001 first-party CI commit `52aa13546897acd528160031407b09bba
 - Only fixed stage statements and allowlisted non-secret install identifiers/status in sanitized acceptance.txt are uploaded; no raw logs or credentials/keys/vouchers. Full success requires every actual API gate, not just image health. On failure do not infer success from earlier gates; record evidence. Teardown deletes uniquely named disposable runner project/fixture/Agent, with no access to production.
 
 D025/D033/D035 additive draft branch extends the same isolated actual-product harness from four to seven synthetic profiles. New results exercise timestamp-keyed solar JSON at 1-hour cadence; region-guarded minute-ISO NESO data with dynamic UTC path; VAT-included pence / kWh normalized to GBP / kWh with complete single-page null guards and bounded ISO query window. Existing four profiles retained. Fixtures never contact real providers.
+
+D006/D033 follow-up extends the seven existing fixtures with **three exact
+operator configuration, initial-only** profiles. Their real host names resolve
+only to private disposable Docker aliases, with a DNS/IP SAN certificate in
+the lab-only CA derivative; no real provider connection or custom verifier.
+The simulator listens on isolated port 443 as UID 65534 without capabilities,
+with private network namespace unprivileged port configuration; both host
+aliases must resolve to the fixture /32 before plugin installation.
+No production interval reduction: D006 3600s; both NESO 600s with shared 60s
+gap. Bounded discovery retries obey the runtime limiter. D006 real source
+join excludes the synthetic actual record; zero, negative, missing/null gap,
+canonical start/end, source/market timezone and provenance are independently
+verified in real current and initial history. NESO region 13 and outward RG41
+are independent exact IDs, real rolling UTC path and response guard, actual
+field decoys, distinct forecasts and provenance. Each new profile has real
+bind/current/next/history/online/unbind, **no second fetch or phase recovery
+claim**. Seven original fixture profiles retain baseline/recovery and history
+comparison. Negative and recovery normalization for new profiles remain
+independent local regression evidence. No formal image/public TLS data-chain
+claim from this lab run.

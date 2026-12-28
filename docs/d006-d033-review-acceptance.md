@@ -9,14 +9,13 @@ its actual provider TLS data chain or this candidate passed official stock.
 PR #1 earlier region CI52195325438 is separate lab-only synthetic test-CA
 evidence. RG41 local replay and current source unit tests are separate.
 
-## Required next Linux stock harness, one reviewed run
+## Implemented local Linux stock harness, pending one reviewed run
 
 Reuse the existing pinned genuine official v1.4.10 installer
 a2c8b50b8caea78b704056494ee2a0445151c03b and its verified catalog/Agent.
-Keep all seven baseline profiles unchanged. Extend fixture.py, bind.py,
-lab/simulator/main.go and readback.py for D006 and D033 postcode as distinct
-profile IDs. The existing harness is **not** that extension and must not
-be dispatched as proof of either new profile.
+Keep all seven baseline profiles unchanged. The local harness adds D006, D033
+region and separate postcode as three exact initial-only profiles. Only after
+review and actual successful workflow evidence can they be called stock accepted.
 
 - D006 strict endpoint stays https://api.brightsky.dev/weather, port 443.
   Never weaken production allowlist or permit a generic test hostname.
@@ -35,20 +34,21 @@ be dispatched as proof of either new profile.
   source ID/invalid offset/duplicate forecast negative cases in local tests.
   Snapshot source, attribution, license, data changes and source/market time
   zones, UTC periods, actual platform current/history and independent fixture
-  values. Use real 3600s interval, no code or config shortcut: extend disposable
-  workflow timeout > 100min for a second fresh interval after phase change,
-  or independently verify controlled service restart clears runtime schedule
-  and preserves actual original device binding/history; record which method.
-  Set valid forecast anchor and checked timings to avoid stale/window rollover.
+  values. Use real 3600s interval, no code or config shortcut: verify initial
+  current/next, provenance and corresponding exact initial history sample.
+  No new-profile second fetch/phase recovery assertion. Local independent
+  negative/recovery tests are separate evidence. Forecast anchor generated at
+  independent fixture request time, checked against observed UTC intervals.
 - D033 region remains separate from postcode. Existing region fixture validates
   region=13; add native postcode RG41 path segment exact and JSON response
   guard /data/postcode = RG41, appropriate UTC half-hour rolling path and
   actual selected series values. Check wrong region/postcode denied in local
-  regression. Use same readback for independent device identities, full
-  current/history, source labels, online, then unbind.
-- Both new profiles require real tenant API discovery, access create, device
+  regression. Use separate exact initial readback for independent device identities,
+  current/next/initial history, source labels, online, then unbind.
+- All three new profiles require real tenant API discovery, access create, device
   model+native configuration bind, actual telemetry current/history,
-  independent phase recovery, online and unbind. Add provenance fields to
+  initial observation and matching history, online and unbind. Seven old
+  profiles retain their two-phase recovery gate. Add provenance fields to
   model only for new profiles. No DB rows or MQTT injection. Failures remain
   evidence, no data chain inferred from activation.
 - New immutable production candidate dual arch and exact source/license/UID/

@@ -4,11 +4,15 @@ import json
 import os
 from pathlib import Path
 import time
+from urllib.parse import urlsplit
 from datetime import datetime
 
 ROOT=Path(__file__).resolve().parents[2]
 IP='172.31.219.240'
-KINDS=('tariff','carbon','solar','actual','solar-map','neso','octopus')
+RECOVERY_KINDS=('tariff','carbon','solar','actual','solar-map','neso','octopus')
+INITIAL_KINDS=('brightsky','neso-region','neso-postcode')
+KINDS=RECOVERY_KINDS+INITIAL_KINDS
+CONFIGS={'brightsky':'D006-brightsky-berlin.candidate.json','neso-region':'D033-region13.pr17.json','neso-postcode':'D033-postcode-RG41.pr17.json'}
 EXPECTED={
  'tariff': {'baseline':[0,-.05,.12],'recovery':[-.125,.08,.12],'unit':'EUR/kWh','series_type':'scheduled','metric':'price'},
  'carbon': {'baseline':[200,150,210],'recovery':[210,160,220],'unit':'gCO2e/kWh','series_type':'forecast','metric':'carbon_intensity'},
@@ -18,7 +22,22 @@ EXPECTED={
  'octopus': {'baseline':[0,-.05,.12],'recovery':[-.125,.08,.12],'unit':'GBP/kWh','series_type':'scheduled','metric':'price','duration':1800},
  'actual': {'baseline':[180,200],'recovery':[181,201],'unit':'gCO2/kWh','series_type':'actual','metric':'carbon_intensity'},
 }
+EXPECTED.update({
+ 'brightsky':{'baseline':[0,-2.5,4],'unit':'C','series_type':'forecast','metric':'temperature','duration':3600,'offsets':[0,1,3],'gaps':1},
+ 'neso-region':{'baseline':[0,80,100],'unit':'gCO2/kWh','series_type':'forecast','metric':'carbon_intensity','duration':1800,'offsets':[0,1,2],'gaps':0},
+ 'neso-postcode':{'baseline':[10,90,110],'unit':'gCO2/kWh','series_type':'forecast','metric':'carbon_intensity','duration':1800,'offsets':[0,1,2],'gaps':0},
+})
+def config_for(kind):
+    return json.loads((ROOT/'provider-configs'/'review'/CONFIGS[kind]).read_text())['energy_config']
+def source_for(kind):
+    return config_for(kind)['source_id'] if kind in INITIAL_KINDS else 'ci-'+kind
 def voucher_for(kind):
+    if kind in INITIAL_KINDS:
+        # Exact supported operator config, including genuine host names and rates.
+        # Docker-only DNS aliases and private CA isolate the synthetic fixture.
+        voucher=json.dumps({'energy_config':config_for(kind)},separators=(',',':'))
+        assert len(voucher)<=999
+        return voucher
     if kind in ('solar-map','neso','octopus'):
         c={'source_id':'ci-'+kind,'provider_id':'fixture-only','endpoint':f'https://{IP}:18443'+path_for(kind),'auth':{'type':'none'},'interval_seconds':60,'timeout_seconds':5,'timezone':'Europe/Berlin','market_timezone':'Europe/Berlin'}
         if kind=='solar-map':c.update(metric='power',series_type='forecast',input_unit='W',timestamp_mode='rfc3339',record_mode='timestamp_map',records_path='/result/watts',start_path='/start',value_path='/value',duration_seconds=3600,root_guards=[{'path':'/message/code','equals':0}])
@@ -36,6 +55,11 @@ def path_for(kind):
     return '/api/neso/__from_utc__/fw48h/regionid/13' if kind=='neso' else '/api/'+kind
 
 def number_for(kind):
+    if kind in INITIAL_KINDS:
+        cfg=config_for(kind)
+        u=urlsplit(cfg['endpoint'])
+        s='\0'.join((cfg['provider_id'],cfg['source_id'],u.netloc,u.path))
+        return 'energy-'+hashlib.sha256(s.encode()).hexdigest()[:24]
     s='fixture-only\0ci-'+kind+f'\0{IP}:18443\0'+path_for(kind)
     return 'energy-'+hashlib.sha256(s.encode()).hexdigest()[:24]
 
@@ -56,7 +80,8 @@ NUM_FIELDS=('interval_count','gap_count')
 def model_fields(kind):
     num=NUM_FIELDS+(('latest_completed_value',) if kind=='actual' else ('current_value','next_value'))
     intervals=('latest_completed_from','latest_completed_to') if kind=='actual' else ('current_valid_from','current_valid_to','next_valid_from','next_valid_to')
-    for typ,keys in (('String',TEXT_FIELDS+intervals),('Boolean',BOOL_FIELDS),('Number',num)):
+    provenance=('region','attribution','data_license','data_source_url','data_changes') if kind in INITIAL_KINDS else ()
+    for typ,keys in (('String',TEXT_FIELDS+intervals+provenance),('Boolean',BOOL_FIELDS),('Number',num)):
         for k in keys:
             yield {'data_identifier':k,'data_name':k,'unit':EXPECTED[kind]['unit'] if k.endswith('_value') else '',
                    'data_type':typ,'read_write_flag':'R','description':'Synthetic P014 fixture'}

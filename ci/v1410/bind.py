@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Create four isolated devices through real tenant discovery and bind API."""
+"""Create isolated fixture devices through real tenant discovery and bind API."""
 from lab_api import *
-from fixture import KINDS, voucher_for, number_for, model_fields, phase_write
+from fixture import KINDS, INITIAL_KINDS, voucher_for, number_for, source_for, model_fields, phase_write
 
 admin,tenant=init()
 catalog=api('GET','/api/v1/plugin/catalog',admin)
@@ -23,13 +23,23 @@ for i,kind in enumerate(KINDS):
                headers={'Idempotency-Key':'tp819-p014-'+kind+'-access'})
     assert isinstance(access,dict) and access.get('id')
     print('PASS',kind,'access create',flush=True)
-    discovered=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':voucher,'page':1,'page_size':10})
-    rows=discovered.get('list',[])
+    # The two exact NESO configs share a 60s rate group. Respect it;
+    # only bounded read-only discovery retries, never shorten the config rate.
+    deadline=time.monotonic()+(150 if kind in INITIAL_KINDS else 0)
+    while True:
+        try:
+            discovered=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':voucher,'page':1,'page_size':10})
+            rows=discovered.get('list',[])
+            if rows or kind not in INITIAL_KINDS:break
+        except (RuntimeError,TimeoutError,urllib.error.URLError):
+            if kind not in INITIAL_KINDS:raise
+        if time.monotonic()>=deadline:raise RuntimeError('initial fixture discovery not ready')
+        time.sleep(5)
     assert len(rows)==1 and rows[0]['device_number']==expected and rows[0].get('is_bind',False) is False
     protocol_raw=rows[0]['protocol_config']
     protocol=json.loads(protocol_raw)
     # Assert producer supplies the identifier, NOT a harness workaround.
-    assert protocol=={'remote_id':'ci-'+kind,'device_number':expected}
+    assert protocol=={'remote_id':source_for(kind),'device_number':expected}
     print('PASS',kind,'external identity discovery',flush=True)
     template=api('POST','/api/v1/device/template',tenant,{'name':name,'description':'Synthetic P014 read-only lab fixture'})
     if isinstance(template,dict) and template.get('id'):
