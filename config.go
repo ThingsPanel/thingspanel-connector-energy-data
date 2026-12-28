@@ -306,6 +306,9 @@ func unitConversion(metric, input string) (unit string, scale, offset float64, e
 	fail := errors.New("unsupported or mismatched metric/unit; no implicit currency or CO2 basis conversion")
 	switch metric {
 	case "price":
+		if input == "EURc/kWh" {
+			return "EUR/kWh", 0.01, 0, nil
+		}
 		m := currencyUnit.FindStringSubmatch(input)
 		if m == nil {
 			return "", 0, 0, fail
