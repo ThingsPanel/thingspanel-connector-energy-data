@@ -1,0 +1,15 @@
+P014 real platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only
+harness source a021caad60931e9ad3792907c66209e7893876dd
+image mode: exact public test-only P014 v1.0.1 candidate digest, published source f0f5a779909a7f6e3ea5e6125416bf285737a1f4
+installer v1.4.10 commit a2c8b50b8caea78b704056494ee2a0445151c03b (frontend 1.4.10; backend/encore/broker 1.4.9)
+START fetch-official-release
+PASS fetch-official-release
+PASS pinned release tag/commit a2c8b50b8caea78b704056494ee2a0445151c03b
+START prepare-isolated-stack
+PASS prepare-isolated-stack
+START native-prepare
+PASS native-prepare
+PASS Compose isolation (loopback only; private DB/Redis/network)
+PASS native Linux private file ownership (broker 1883:1883; root-only notification identities)
+START pull-official-images
+FAIL pull-official-images exit=1 (private logs withheld; no later acceptance gates claimed)
