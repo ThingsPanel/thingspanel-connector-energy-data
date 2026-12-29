@@ -202,7 +202,14 @@ set -e
 grep -E '^PASS tempo fixture DNS exact isolated IP$|^PASS (tempo-a|tempo-b) (access create|external identity discovery|native model config create|real discovery and bind API)$' "$BASE/private/$STAGE.log" >> "$E" || true
 if ((tempo_bind_rc)); then exit "$tempo_bind_rc"; fi
 note "PASS $STAGE"
+tempo_scope_readback(){
+  local phase="$1"
+  python3 "$CI/tempo_scope_evidence.py" "$phase" 2>"$BASE/private/tempo-scope-$phase.log" |
+    grep -E '^DIAG (before|after|failure) ((tempo-a|tempo-b) scope-(platform|protocol)=(present|absent)|(broker-owner|mosquitto) epoch=(changed|same)|scope-restart=(pending|clear)|scope-observer=unavailable)$' >> "$E" || true
+}
+tempo_scope_readback before
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
+tempo_scope_readback after
 STAGE=actual-readback-unbind
 set +e
 python3 "$CI/readback.py" > "$BASE/private/readback.log" 2>&1
@@ -220,7 +227,7 @@ python3 "$CI/tempo_stock.py" readback > "$BASE/private/$STAGE.log" 2>&1
 tempo_readback_rc=$?
 set -e
 grep -E '^(PASS|FAIL) (tempo-a|tempo-b) (bound device discovery|current owner tariff|history owner tariff|online state|unbound device discovery)$|^PASS tempo shared feed role/day no duplicate$|^DIAG (tempo-a|tempo-b) current-category=(api-unavailable|wrong-response-shape|no-current-telemetry|provenance-mismatch|current-unavailable|attribution-mismatch|observation-time-mismatch|owner-rate-mismatch|current-interval-mismatch|series-mismatch|series-invalid|invalid-current-field)$' "$BASE/private/$STAGE.log" >> "$E" || true
-if ((tempo_readback_rc)); then exit "$tempo_readback_rc"; fi
+if ((tempo_readback_rc)); then tempo_scope_readback failure; exit "$tempo_readback_rc"; fi
 note "PASS $STAGE"
 note 'PASS D008 two synthetic contracts: actual tenant discovery/bind/current/history/online/unbind and shared fixture feed'
 note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'

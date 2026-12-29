@@ -99,6 +99,7 @@ def readback():
     last_current={}
     def current(kind,info):
         did=info['device_id']
+        last_current[kind]='api-unavailable'
         rows=api('GET','/api/v1/telemetry/datas/current/'+did,tenant)
         why,result=classify_current(kind,did,rows,time.time())
         last_current[kind]=why
