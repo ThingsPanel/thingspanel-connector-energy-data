@@ -176,18 +176,38 @@ func fetch(ctx context.Context, client *http.Client, c energyConfig, u *url.URL,
 				e.retryAfter = time.Duration(n) * time.Second
 			} else if t, err := http.ParseTime(retry); err == nil && t.After(now) {
 				e.retryAfter = t.Sub(now)
+			} else if c.TempoContract != nil {
+				// Reviewed D008 must honor explicit longer delta-seconds values.
+				// Saturate only beyond Go's representable duration, not to 24h.
+				digits := retry != "" && strings.IndexFunc(retry, func(r rune) bool { return r < '0' || r > '9' }) == -1
+				if digits {
+					if n, err := strconv.ParseUint(retry, 10, 64); err == nil && n > 0 && n <= uint64(math.MaxInt64)/uint64(time.Second) {
+						e.retryAfter = time.Duration(n) * time.Second
+					} else if err != nil || n > uint64(math.MaxInt64)/uint64(time.Second) {
+						e.retryAfter = time.Duration(math.MaxInt64)
+					}
+				}
 			}
 		}
 		return nil, e
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
+	limit := maxBody
+	if c.TempoContract != nil {
+		limit = 64 * 1024 // Small fixed public relay envelopes only.
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil || len(raw) > limit {
 		return nil, errors.New("response read/size limit")
 	}
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.UseNumber()
 	var doc any
-	if err := dec.Decode(&doc); err != nil {
+	if c.TempoContract != nil {
+		doc, err = decodeTempoUniqueJSON(dec, 0)
+	} else {
+		err = dec.Decode(&doc)
+	}
+	if err != nil {
 		return nil, errors.New("invalid JSON response")
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {

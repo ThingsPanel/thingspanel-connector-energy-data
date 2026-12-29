@@ -30,6 +30,17 @@ func main() {
 	if addr == "" {
 		addr = ":18443"
 	}
+	// Optional test-only second listener with the standard HTTPS port and
+	// synthetic DNS alias, not an endpoint override in the plugin.
+	if tempoAddr := os.Getenv("P014_TEMPO_FIXTURE_ADDR"); tempoAddr != "" {
+		if tempoAddr != ":443" {
+			log.Fatal("unexpected Tempo fixture listener")
+		}
+		go func() {
+			server := http.Server{Addr: tempoAddr, Handler: tempoFixtureHandler(time.Now), ReadHeaderTimeout: 5 * time.Second}
+			log.Fatal(server.ListenAndServeTLS(filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")))
+		}()
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
