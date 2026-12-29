@@ -384,6 +384,13 @@ func (f *tempoFeed) series(ctx context.Context, c energyConfig, client *http.Cli
 				continue
 			}
 			if from.Before(a) || to.After(b) {
+				// Tomorrow is an optional confirmed forecast. It must not
+				// invalidate today's valid contract intervals. Never
+				// truncate or quote an out-of-contract interval; retain
+				// the existing strict current/today coverage requirements.
+				if role.name == "tomorrow" && from.After(now) {
+					continue
+				}
 				return nil, errors.New("Tempo interval outside operator-confirmed contract validity")
 			}
 			if data.Fetched.IsZero() || r.received.Before(data.Fetched) {
