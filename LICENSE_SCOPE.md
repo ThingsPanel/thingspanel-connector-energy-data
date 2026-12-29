@@ -23,3 +23,11 @@ vendor API access, fee waiver, real-device compatibility or marketplace
 approval is implied. Provider-specific usage and redistribution restrictions
 apply independently to actual network/data access. Historical test evidence
 at older revisions remains unchanged; new image requires new platform evidence.
+
+The proposed D008 Tempo compact selector, shared anonymous color-receipt
+cache, source-specific normalization and synthetic tests are additional
+first-party free-base implementation under the existing Apache-2.0 scope.
+The independently relayed color calendar's CC BY4.0 terms and operator
+contract rates are separate: no supplier tariff price table, EDF/RTE brand,
+external API rights, user contract data redistribution or paid access is licensed
+or granted here. No production deployment, version or marketplace status implied.

@@ -31,6 +31,7 @@ type queryWindow struct {
 	EndOffsetDays   int    `json:"end_offset_days"`
 }
 type energyConfig struct {
+	TempoContract        *tempoContract  `json:"tempo_contract,omitempty"`
 	LockAuth             bool            `json:"lock_auth,omitempty"`
 	SourceID             string          `json:"source_id"`
 	ProviderID           string          `json:"provider_id"`
@@ -89,13 +90,27 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 	if len(b) > 16384 {
 		return c, errors.New("energy_config exceeds size limit")
 	}
-	d := json.NewDecoder(strings.NewReader(string(b)))
-	d.DisallowUnknownFields()
-	if e := d.Decode(&c); e != nil {
-		return c, errors.New("invalid energy_config fields or syntax")
+	tempo, selected, tempoErr := compactTempoConfig(b)
+	if tempoErr != nil {
+		return c, tempoErr
 	}
-	if e := d.Decode(new(any)); e != io.EOF {
-		return c, errors.New("energy_config must be one JSON object")
+	if selected {
+		if e := validateTempoEnvelope(voucher); e != nil {
+			return c, e
+		}
+		c = tempo
+	} else {
+		d := json.NewDecoder(strings.NewReader(string(b)))
+		d.DisallowUnknownFields()
+		if e := d.Decode(&c); e != nil {
+			return c, errors.New("invalid energy_config fields or syntax")
+		}
+		if e := d.Decode(new(any)); e != io.EOF {
+			return c, errors.New("energy_config must be one JSON object")
+		}
+	}
+	if !selected && c.TempoContract != nil {
+		return c, errors.New("Tempo contract must use the exact opt-in selector")
 	}
 	// Secrets supplied via protected tenant voucher fields only. Reject credentials embedded into config.
 	if c.Auth.Username != "" || c.Auth.Password != "" || c.Auth.Token != "" {

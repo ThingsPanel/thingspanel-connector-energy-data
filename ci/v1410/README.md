@@ -11,3 +11,31 @@ Setup derives from P001 first-party CI commit `52aa13546897acd528160031407b09bba
 - Actual tenant telemetry API must read the exact normalized baseline and updated values for tariff (zero then negative price), carbon kg→g, solar kW→W, and past actual carbon (latest completed only). Strict interval boundaries in UTC, unit/source/type, no-gap counts, booleans, fresh observation time, and source/market tz. History must contain both exact values in temporal order; online status must be true. The backend service implementation observed converts epoch seconds to storage milliseconds, so history is queried with seconds. Each device is then deleted by its exact trial-owned ID and rediscovered as unbound.
 - Fixture anchor is reset before binding; poll interval remains 60 seconds. No real hardware, real provider connectivity or terms verification. Provider rights guards are covered by local tests, not exercised against any upstream in CI.
 - Only fixed stage statements and allowlisted non-secret install identifiers/status in sanitized acceptance.txt are uploaded; no raw logs or credentials/keys/vouchers. Full success requires every actual API gate, not just image health. On failure do not infer success from earlier gates; record evidence. Teardown deletes uniquely named disposable runner project/fixture/Agent, with no access to production.
+
+## D008 narrow Tempo addition (candidate branch only, not yet executed on stock)
+
+The four existing generic acceptance profiles, original installer/image pins,
+official Agent hash and actual native API sequence remain intact. The previously
+reviewed serial acquisition helper reuses the same 20 active service refs / nine
+immutable images, does not retry or substitute, and had actual acquisition
+success in prior P014 candidate run 52320720277. No other provider mode from the
+open PR1 is incorporated in this branch.
+
+The optional synthetic Tempo fixture listens on HTTPS port 443 in the same
+dedicated nonroot 172.31.219.240 container, Docker network alias
+www.calendrier-tempo.fr, with an ephemeral certificate including the exact DNS
+SAN plus the original fixture IP SAN. The candidate has the unchanged exact /32
+egress allowlist; after the real install, the actual Agent-owned container ID,
+DNS resolution and its allowlist must be verified before creating Tempo
+accesses. No host port, real provider request, TLS bypass, private key in build
+context or additional production capability. The normal TLS lab derivative
+adds only the ephemeral public fixture CA.
+
+The stock test uses two distinct synthetic owner contracts (ordinary tenant
+access API, auth_type=none, no real tariffs). It must pass actual discovery and
+binding, current owner-selected value and Europe/Paris 06/22→UTC interval,
+source attribution, history, online, unbind and shared color-cache no duplicate
+role/day request. The previous four generic current/history/recovery and unbind
+gates are still required. No stock run is claimed from local Python/Go tests.
+Original 22 provider fixture tests and 13 public API voucher config/hash/group/
+identity parity are checked independently; no claim about new real vendors.

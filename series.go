@@ -180,6 +180,9 @@ func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
 	return u, nil
 }
 func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now time.Time) (*seriesData, error) {
+	if c.TempoContract != nil {
+		return nil, errors.New("Tempo requires the shared SDK feed; single-GET probe is not supported")
+	}
 	u, e := endpointFor(c, now)
 	if e != nil {
 		return nil, e
@@ -368,6 +371,9 @@ func (d *seriesData) sample(c energyConfig, now time.Time) (sample, string) {
 	if c.Attribution != "" {
 		v["attribution"] = c.Attribution
 		v["data_changes"] = "Source periods normalized to UTC; values converted to canonical units; no interpolation"
+		if c.TempoContract != nil {
+			v["data_changes"] = "Third-party reported calendar colors; user TTC rates; Europe/Paris 06/22 split to UTC; oldest included fetch start (not issue time); missing colors omitted; no interpolation or billing claim"
+		}
 	}
 	if c.DataLicense != "" {
 		v["data_license"] = c.DataLicense

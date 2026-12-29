@@ -86,7 +86,10 @@ for p in [*root.glob('notification-*.pem'),root/'internal.key']:
  assert s.st_uid==0 and stat.S_IMODE(s.st_mode)==0o600,p.name
 PYOWN
 note 'PASS native Linux private file ownership (broker 1883:1883; root-only notification identities)'
-step pull-official-images docker compose pull
+STAGE=pull-official-images
+note "START $STAGE"
+python3 "$CI/pull_serial.py" >> "$E" 2> "$BASE/private/pull-serial-stderr.log"
+note "PASS $STAGE"
 step native-bootstrap python3 config/native/prepare.py --bootstrap
 step start-official-stack docker compose up -d --pull never --wait --wait-timeout 360
 step verify-official-platform python3 config/native/prepare.py --verify
@@ -131,7 +134,7 @@ mkdir -m 700 "$BASE/private/cert" "$BASE/private/lab-image"
 mkdir -m 755 "$BASE/private/fixture"
 step fixture-ca openssl req -x509 -newkey rsa:2048 -nodes -keyout "$BASE/private/cert/ca.key" -out "$BASE/private/lab-image/ca.crt" -days 2 -subj /CN=TP819-P014-CI-Only
 step fixture-csr openssl req -newkey rsa:2048 -nodes -keyout "$BASE/private/fixture/server.key" -out "$BASE/private/cert/server.csr" -subj /CN=172.31.219.240
-printf 'subjectAltName=IP:172.31.219.240\nextendedKeyUsage=serverAuth\n' > "$BASE/private/cert/server.ext"
+printf 'subjectAltName=IP:172.31.219.240,DNS:www.calendrier-tempo.fr\nextendedKeyUsage=serverAuth\n' > "$BASE/private/cert/server.ext"
 step fixture-cert openssl x509 -req -in "$BASE/private/cert/server.csr" -CA "$BASE/private/lab-image/ca.crt" -CAkey "$BASE/private/cert/ca.key" -CAserial "$BASE/private/cert/ca.srl" -CAcreateserial -out "$BASE/private/fixture/server.crt" -days 2 -extfile "$BASE/private/cert/server.ext"
 # Read permissions are limited by the private outer directory and isolated
 # read-only fixture mount. No private key enters the build context.
@@ -169,7 +172,7 @@ step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BA
 step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./lab/simulator' -- "$REPO" "$BASE/private/simulator"
 # Container runs nonroot, so make only binary and synthetic fixture directory readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
-step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture,target=/fixture,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --network-alias www.calendrier-tempo.fr --env P014_TEMPO_FIXTURE_ADDR=:443 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture,target=/fixture,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
 # Capture only fixed, non-secret install fields even on a failing activation.
@@ -190,6 +193,15 @@ set -e
 grep -E '^PASS (tariff|carbon|solar|actual) (access create|external identity discovery|native model config create|real discovery and bind API)$' "$BASE/private/$STAGE.log" >> "$E" || true
 if ((bind_rc)); then exit "$bind_rc"; fi
 note "PASS $STAGE"
+STAGE=actual-tempo-discovery-bind
+note "START $STAGE"
+set +e
+python3 "$CI/tempo_stock.py" bind > "$BASE/private/$STAGE.log" 2>&1
+tempo_bind_rc=$?
+set -e
+grep -E '^PASS tempo fixture DNS exact isolated IP$|^PASS (tempo-a|tempo-b) (access create|external identity discovery|native model config create|real discovery and bind API)$' "$BASE/private/$STAGE.log" >> "$E" || true
+if ((tempo_bind_rc)); then exit "$tempo_bind_rc"; fi
+note "PASS $STAGE"
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
 STAGE=actual-readback-unbind
 set +e
@@ -201,4 +213,14 @@ grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual) (bound device discovery|basel
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-unbind'
 note 'PASS four fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
+STAGE=actual-tempo-readback-unbind
+note "START $STAGE"
+set +e
+python3 "$CI/tempo_stock.py" readback > "$BASE/private/$STAGE.log" 2>&1
+tempo_readback_rc=$?
+set -e
+grep -E '^(PASS|FAIL) (tempo-a|tempo-b) (bound device discovery|current owner tariff|history owner tariff|online state|unbound device discovery)$|^PASS tempo shared feed role/day no duplicate$' "$BASE/private/$STAGE.log" >> "$E" || true
+if ((tempo_readback_rc)); then exit "$tempo_readback_rc"; fi
+note "PASS $STAGE"
+note 'PASS D008 two synthetic contracts: actual tenant discovery/bind/current/history/online/unbind and shared fixture feed'
 note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'
