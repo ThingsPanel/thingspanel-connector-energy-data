@@ -36,7 +36,10 @@ type binding struct {
 	remoteID   string
 	generation uint64
 	lastSeq    uint64
-	client     mqtt.Client
+	// Tempo retries only when a connection failed before any MQTT send.
+	tempoRetryAt    time.Time
+	tempoRetryCount int
+	client          mqtt.Client
 }
 type handler struct {
 	tempoFeed       *tempoFeed
@@ -425,6 +428,28 @@ func (h *handler) runTelemetry(ctx context.Context) {
 		}
 	}
 }
+
+var errMQTTBeforeSend = errors.New("MQTT connect failed")
+
+// A failed CONNECT cannot have delivered this sample. A PUBLISH/PUBACK
+// failure (including later status failure) has an uncertain delivery outcome,
+// and must not trigger a same-sequence replay.
+var tempoConnectRetryDelays = [...]time.Duration{2 * time.Second, 8 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second}
+
+// Leave conservative room for the existing bounded CONNECT (6s), telemetry
+// and status sends (5s each), and guard both the source receipt and tariff
+// interval. A later new sequence follows the existing normal poll path.
+func tempoRetryFresh(s sample, now time.Time) bool {
+	if s.Values["has_current"] != true || s.Observed.IsZero() || now.Before(s.Observed) {
+		return false
+	}
+	untilRaw, _ := s.Values["current_valid_to"].(string)
+	until, err := time.Parse(time.RFC3339Nano, untilRaw)
+	const margin = 20 * time.Second
+	return err == nil && now.Add(margin).Before(until) &&
+		now.Add(margin).Before(s.Observed.Add(tempoPoll))
+}
+
 func (h *handler) runJob(ctx context.Context, j pollJob) {
 	st, err := h.stateFor(j.cfg)
 	if err != nil {
@@ -451,13 +476,33 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 		}
 		h.mu.Lock()
 		b := h.bound[entry.id]
-		if b != nil && b.generation == entry.generation && b.lastSeq != seq {
-			// Mark each attempt once. On later requests the next poll retries a failed MQTT session.
-			b.lastSeq = seq
-			if err := h.publishLocked(entry.id, b, payload, online); err != nil {
-				slog.Warn("MQTT telemetry/status publish failed")
-			} else if !online {
-				slog.Warn("upstream poll or mapping unavailable")
+		if b != nil && b.generation == entry.generation {
+			now := time.Now()
+			freshTempoCurrent := j.cfg.TempoContract != nil && online &&
+				tempoRetryFresh(s, now)
+			newSeq := b.lastSeq != seq
+			if newSeq {
+				b.tempoRetryAt = time.Time{}
+				b.tempoRetryCount = 0
+			}
+			retry := !newSeq && freshTempoCurrent && !b.tempoRetryAt.IsZero() && !now.Before(b.tempoRetryAt)
+			if !freshTempoCurrent {
+				b.tempoRetryAt = time.Time{}
+			}
+			if newSeq || retry {
+				// Preserve the existing once-per-sequence behavior for all other
+				// providers, successes, and uncertain MQTT sends.
+				b.lastSeq = seq
+				b.tempoRetryAt = time.Time{}
+				if err := h.publishLocked(entry.id, b, payload, online); err != nil {
+					if freshTempoCurrent && errors.Is(err, errMQTTBeforeSend) && b.tempoRetryCount < len(tempoConnectRetryDelays) {
+						b.tempoRetryAt = time.Now().Add(tempoConnectRetryDelays[b.tempoRetryCount])
+						b.tempoRetryCount++
+					}
+					slog.Warn("MQTT telemetry/status publish failed")
+				} else if !online {
+					slog.Warn("upstream poll or mapping unavailable")
+				}
 			}
 		}
 		h.mu.Unlock()
@@ -480,7 +525,7 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 		tok := c.Connect()
 		if !tok.WaitTimeout(6*time.Second) || tok.Error() != nil {
 			c.Disconnect(100)
-			return errors.New("MQTT connect failed")
+			return errMQTTBeforeSend
 		}
 		b.client = c
 	}
