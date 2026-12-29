@@ -1,29 +1,21 @@
-# ThingsPanel Energy Data | TP-819-v2 P014
+# ThingsPanel 能源时序服务
 
-免费、只读的能源时序服务接入插件 1.0.1。统一电价、碳排强度、功率/能量预测、温度和辐照度的时间区间、单位及缓存。不是电网控制器，不发送控制命令，不自动提供第三方供应商账号或数据权利。provider-configs/v1 提供 D003、D012、D013、D014、D024 区域配置参考；使用前按该目录说明核对供应商许可、区域、接口与数据范围。这些是配置参考，不是已经上线的独立供应商服务。并非所有配置均获准使用：D013 的电价数据许可及 D024 的 API 注册、密钥与接口条件须另行确认；1.0.1 不支持 Tempo 多源六档合约或后续 D025/D035 专用配置。仅在目标接口、许可、数据格式均匹配时使用。
+能源时序服务（energy-data）面向电价、碳排强度、功率与能量预测、温度、辐照度等获授权的数据源，统一时间区间、时区、计量单位及缓存，提供设备发现、绑定和时序数据展示。插件不提供设备控制，也不包含供应商账号、数据授权或实际结算服务。
 
-## Tempo 用户合约电价时序（D008）
+## 数据源与使用范围
 
-支持 D008 的后续版本可按运营者自有峰谷六档合约费率和独立第三方确认日历颜色生成法国 Tempo 电价时序。详见 [D008 安装配置与使用说明](provider-configs/v1/tempo/README.md)。1.0.1 不支持 D008；以实际正式签名目录版本为准。
+- [能源服务接入 API 配置](provider-configs/v1/api-examples/README.md)：aWATTar 奥地利市场电价、Energinet DK1/DK2 碳强度预测及 EPEX Predictor 十个区域。适用于 1.0.1 及保留该配置契约的 1.0.2。按各来源许可、接口、归因、区域和用量限制配置，预测数据不等同于实测。
+- [供应商配置参考](provider-configs/v1/README.zh-CN.md) 包含其他接口的技术参考；并非都可直接部署。Energinet 电价的授权、Fingrid 的注册、API key 和接口条件，以及 Energy-Charts 的许可校验与凭证容量必须分别确认，未具备条件不得启用。天气现况和其他专用多源配置不在本版本范围内。
 
-## 运行 / 测试
+## 法国 Tempo 用户合约电价（1.0.2）
 
-Go 1.22+：
+将独立第三方公开确认的蓝、白、红日历颜色与运营者自有六档含税峰谷合同费率（EUR/kWh TTC）组合为有效时间区间。用户自行填写各档费率及合同生效、截止时间；处理 Paris 当地 06:00/22:00 时段和夏令时，不生成未确认或合同有效期外的价格。颜色数据来源为 [calendrier-tempo.fr](https://www.calendrier-tempo.fr/api-tempo)，按 CC BY 4.0 保留归因及转换说明。它不是 EDF 官方价格接口，结果不代替供应商账单。
 
-    go test -race -v ./...
-    go vet ./...
-    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /tmp/energy-data .
-    go run ./cmd/mock-service
-    # 另一个终端：
-    go run . -probe-config examples/tariff.json
-    go run . -probe-config examples/carbon.json
-    go run . -probe-config examples/solar.json
-
-mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认端口 18081。三份 examples 都是虚构同一接口的不同数据类型，不能用于真实厂商。运行无写权限，无需 API 账号。
+详见 [法国 Tempo 安装与使用说明](provider-configs/v1/tempo/README.md)。1.0.1 不支持该功能；安装以正式签名目录提供的版本为准。
 
 ## 配置契约
 
-服务接入点表单的 energy_config 可粘贴 JSON，或传 JSON 对象。源地址必须为 HTTPS（字面 loopback HTTP 仅限本机 mock），非匿名来源的 credentials 通过独立受控 voucher 字段 auth_type、auth_username、auth_password、auth_token、auth_header_name 提供，不嵌入模板/URL。配置样例：examples/tariff.json。
+服务接入点表单的 energy_config 可粘贴 JSON，或传 JSON 对象。源地址必须为 HTTPS（字面 loopback HTTP 仅限本机 mock），非匿名来源的 credentials 通过独立受控 voucher 字段 auth_type、auth_username、auth_password、auth_token、auth_header_name 提供，不嵌入模板/URL。配置样例：examples/tariff.json；examples/ 中的电价、碳强度和太阳能数据均为本机虚构示例，不能用于真实供应商或实际计费。
 
 - source_id：同租户/站点内稳定且每个数据源唯一的标识，避免站点/区域/时间序列用途冲突；provider_id 为来源标识。接入标识和 URL 路径不变时，凭据或倍率等更新不改变发现设备标识。发现只返回 remote_id 和设备名，不返回源配置/密钥。
 - endpoint：来源授权的只读 GET JSON API；不支持 POST、URI 带密钥、跨站跳转。运营方配置 ENERGY_DATA_ALLOWED_CIDRS 限制已授权目标网络，禁止 universal /0、链路本地地址。未设平台的本地模式仅默认回环；托管模式必须显式配置。不要使用不可信端点。
@@ -45,7 +37,7 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 
 - success_path/success_value：可选，存在时严格匹配字符串应用层成功标识。interval_seconds 默认 300（60–86400），timeout_seconds 默认 10（1–30）；429/503 Retry-After 与逐次失败退避；缓存按完整归一化配置及凭据哈希隔离，不输出密钥。缓存中的当前/下一区间切换无需额外 HTTP 请求；TTL 到期重取，失败即不再发送过期旧值，标离线；缓存内所有数据仍必须按对应有效期使用。
 
-### 首组供应商配置新增约束
+### 供应商配置约束
 
 - record_mode：array（默认）、object（如最新单记录）或 parallel_arrays（根 timestamp/value 数组严格等长、固定长度区间；不填 records_path、end_path）。
 - query_window：按 market_timezone（未设置时 source timezone）进行本地日历偏移；mode=local_date 或 unix_ms，start_offset_days/end_offset_days 生成受控 start/end，不与已有 start/end 重复。local_date 的结束日期是否含整日按供应商文档设置，不等同时间戳边界。
@@ -63,15 +55,11 @@ mock-service 仅绑定 127.0.0.1，使用本机时钟生成合成数据，默认
 - 本地离线 SDK 服务：CONNECTOR_SERVICE_IDENTIFIER=energy-data CONNECTOR_INSTANCE_ID=local-demo CONNECTOR_LISTEN_ADDR=:9001 go run .
 - 管理员按现有服务插件安装指南配置真实镜像及版本；device-connector.yaml、plugin-catalog-entry.example.json 为配置示例，仿真占位镜像不能用来部署。正式安装使用签名目录；本地开发构建：docker build --build-arg APP=connector -t energy-data:local .。
 - 平台注入 CONNECTOR_SERVICE_IDENTIFIER、CONNECTOR_INSTANCE_ID、THINGSPANEL_BACKEND_URL、TP_PLUGIN_RUNTIME_TOKEN 或 TP_PLUGIN_RUNTIME_TOKEN_FILE、TP_MQTT_BROKER，并由操作方设置 ENERGY_DATA_ALLOWED_CIDRS 与 SERVICE_SYNC_INTERVAL。
-- 租户选择服务接入、按获授权的供应商文档填 energy_config、独立凭据、发现并绑定 remote_id。配置时核查历史时段、数据长度、MQTT ACL、时间线、重连及权限；供应商配置参考和许可限制见 provider-configs/v1/acceptance.json，未获授权的数据源不得使用。
+- 租户选择服务接入、按获授权的供应商文档填 energy_config、独立凭据、发现并绑定 remote_id。配置时核查历史时段、数据长度、MQTT ACL、时间线、重连及权限；供应商配置与许可限制见 [供应商配置参考](provider-configs/v1/README.zh-CN.md)，未获授权的数据源不得使用。
 
-## 来源与测试
+## 许可和维护
 
-本项目复用 P001 第一方 SDK 生命周期、HTTP GET 安全守卫与绑定对账，不复制 evcc 受资助/冻结实现。原 Apache-2.0 许可及第三方通知保留；SDK v1.1.0 历史归档虽无 LICENSE，官方 SDK 已合并的许可范围声明覆盖其确切提交，许可与范围原件已附在 licenses/。第一方 Apache-2.0 许可范围见 LICENSE_SCOPE.md；SDK 授权不替代供应商数据许可。开发记录见 docs/dedup.md、docs/acceptance.md、docs/test-results.txt。
-
-## 开发测试
-
-开发验证流程见 [ci/v1410/README.md](ci/v1410/README.md)，测试用 CA 不属于正式镜像。
+本插件使用 ThingsPanel SDK v1.1.0。软件许可及第三方通知见 LICENSE、LICENSE_SCOPE.md 和 licenses/；软件许可不替代供应商数据许可。开发和验证资料独立保存在 [平台验证说明](ci/v1410/README.md)。
 
 ## 正式安装要求
 
