@@ -85,4 +85,26 @@ else:raise SystemExit(1)
       self.assertEqual(r.returncode,0,r.stderr);self.assertIn('PASS actual running original image config and app bytes exactly match',r.stdout)
       self.assertNotEqual(subprocess.run(args,env=dict(env,MOCK_IMAGE='sha256:'+'9'*64),capture_output=True).returncode,0)
       self.assertNotEqual(subprocess.run(args[:-1]+['0'*64],env=env,capture_output=True).returncode,0)
+ def test_held_candidate_reads_tag_and_exact_index(self):
+    a='sha256:'+'1'*64;b='sha256:'+'2'*64
+    raw=json.dumps({'manifests':[{'platform':{'os':'linux','architecture':'amd64'},'digest':a},{'platform':{'os':'linux','architecture':'arm64'},'digest':b}]}).encode()
+    d=m.digest(raw);seen=[]
+    class Reply:
+      headers={'Docker-Content-Digest':d}
+      def read(self,n):return raw
+      def __enter__(self):return self
+      def __exit__(self,*args):pass
+    def request(req,timeout):
+      seen.append(req.full_url.rsplit('/',1)[1])
+      return Reply()
+    with patch.object(m,'HELD_INDEX',d),patch.object(m.urllib.request,'urlopen',side_effect=request):
+      m.verify_held_registry('synthetic')
+    self.assertEqual(seen,[m.HELD_TAG,d])
+    with patch.object(m,'HELD_INDEX','sha256:'+'7'*64),patch.object(m.urllib.request,'urlopen',return_value=Reply()):
+      with self.assertRaises(AssertionError):m.verify_held_registry('synthetic')
+ def test_held_package_inputs_can_never_enter_stock_gate(self):
+    base={'TP819_CANDIDATE_REF':m.REGISTRY+'@sha256:'+'1'*64,'TP819_CANDIDATE_CONFIG':'sha256:'+'2'*64,'TP819_CANDIDATE_APP_SHA256':'3'*64}
+    m.reject_held_package_inputs(base)
+    for key,value in [('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_INDEX),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_AMD64_CHILD),('TP819_CANDIDATE_CONFIG',m.HELD_AMD64_CONFIG),('TP819_CANDIDATE_APP_SHA256',m.HELD_AMD64_APP),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.PREVIOUS_INDEX)]:
+      with self.assertRaises(AssertionError):m.reject_held_package_inputs(dict(base,**{key:value}))
 if __name__=='__main__':unittest.main()
