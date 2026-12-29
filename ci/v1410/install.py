@@ -5,6 +5,8 @@ catalog=api('GET','/api/v1/plugin/catalog',admin)
 entries=[c for c in catalog if c.get('id')=='energy-data']
 assert len(entries)==1,'signed P014 catalog entry absent'
 entry=entries[0]
+expected='1.0.2' if os.environ.get('TP819_CANDIDATE_REF') else '1.0.0'
+assert entry.get('version')==expected
 print('Verified P014 listed from signed Agent catalog', {'id':entry.get('id'),'version':entry.get('version'),'service_identifier':entry.get('service_identifier')})
 previous=entry.get('installation')
 if previous:
@@ -20,6 +22,7 @@ for i in range(60):
     view={k:row.get(k) for k in ('id','plugin_id','state','desired','health','version','generation','op_step','error_code')}
     print('P014 install',view,flush=True)
     if row.get('state')=='enabled' and row.get('health')=='ok':
+        assert row.get('version')==expected
         save_private('p014-install-evidence.json',view)
         break
     if row.get('state') in ('failed','disabled','error'):

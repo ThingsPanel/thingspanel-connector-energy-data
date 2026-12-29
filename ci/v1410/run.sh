@@ -141,7 +141,33 @@ step fixture-cert openssl x509 -req -in "$BASE/private/cert/server.csr" -CA "$BA
 chmod 444 "$BASE/private/fixture/"{server.key,server.crt}
 printf '{"anchor":%s,"phase":"baseline"}\n' "$(( $(date +%s)-60 ))" > "$BASE/private/fixture/state.json"
 chmod 444 "$BASE/private/fixture/state.json"
-step build-production-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:base" "$REPO"
+# Packaged mode uses the exact root-reviewed AMD64 child/config/app.
+# Source-only testing remains available unchanged for prior branches.
+PACKAGED=0
+if [[ -n "${TP819_CANDIDATE_REF:-}" || -n "${TP819_CANDIDATE_CONFIG:-}" || -n "${TP819_CANDIDATE_APP_SHA256:-}" ]]; then
+  STAGE=verify-package-inputs
+  [[ "$TP819_CANDIDATE_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-energy-data@sha256:[0-9a-f]{64}$ ]]
+  [[ "$TP819_CANDIDATE_CONFIG" =~ ^sha256:[0-9a-f]{64}$ && "$TP819_CANDIDATE_APP_SHA256" =~ ^[0-9a-f]{64}$ ]]
+  PACKAGED=1
+  step pull-exact-p014-candidate docker pull --platform linux/amd64 "$TP819_CANDIDATE_REF"
+  STAGE=verify-exact-package
+  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Id}}')" == "$TP819_CANDIDATE_CONFIG" ]]
+  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
+  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Config.User}}')" == 10001 ]]
+  docker tag "$TP819_CANDIDATE_REF" "$TP819_PROJECT-p014:base"
+  note "PASS exact immutable P014 packaged candidate $TP819_CANDIDATE_REF config $TP819_CANDIDATE_CONFIG (test-only CA derivative follows)"
+else
+  step build-production-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:base" "$REPO"
+fi
+STAGE=base-app-proof
+BASE_CID=$(docker create "$TP819_PROJECT-p014:base")
+[[ "$BASE_CID" =~ ^[0-9a-f]{64}$ ]]
+docker cp "$BASE_CID:/app" "$BASE/private/base-app.bin"
+docker rm "$BASE_CID" >/dev/null
+APP_SHA=$(sha256sum "$BASE/private/base-app.bin" | awk '{print $1}')
+[[ "$APP_SHA" =~ ^[0-9a-f]{64}$ ]]
+if ((PACKAGED)); then [[ "$APP_SHA" == "$TP819_CANDIDATE_APP_SHA256" ]]; fi
+chmod 644 "$BASE/private/lab-image/ca.crt"
 cat > "$BASE/private/lab-image/Dockerfile" <<DOCKERFILE
 FROM $TP819_PROJECT-p014:base
 USER 0
@@ -150,21 +176,32 @@ RUN cat /tmp/lab-ca.crt >> /etc/ssl/certs/ca-certificates.crt && rm /tmp/lab-ca.
 USER 10001
 DOCKERFILE
 step build-local-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:local" "$BASE/private/lab-image"
+STAGE=verify-test-ca-app-identity
+CA_CID=$(docker create "$TP819_PROJECT-p014:local")
+[[ "$CA_CID" =~ ^[0-9a-f]{64}$ ]]
+docker cp "$CA_CID:/app" "$BASE/private/ca-app.bin"
+docker rm "$CA_CID" >/dev/null
+cmp "$BASE/private/base-app.bin" "$BASE/private/ca-app.bin"
+note "PASS fixture CA derived image retains exact base app SHA256 $APP_SHA; not release image"
 STAGE=image-policy
 IMAGE=$(docker image inspect "$TP819_PROJECT-p014:local" --format '{{.Id}}')
 [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
 python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
 import json,subprocess,sys
 x=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]; assert x['Os']=='linux' and x['Architecture']=='amd64'
-c=x['Config']; assert not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
+c=x['Config']; assert c['User']=='10001' and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
 PY
 note "PASS local image $IMAGE linux/amd64; no labels/volumes/onbuild"
 # Signed operator catalog with a unique key for this disposable runner only.
 step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
-python3 - "$CI/catalog-entry.json" "$BASE/private/catalog-entry.json" "$IMAGE" <<'PY'
+python3 - "$CI/catalog-entry.json" "$BASE/private/catalog-entry.json" "$IMAGE" "$PACKAGED" <<'PY'
 import json,sys
-p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]; json.dump(p,open(sys.argv[2],'w'))
+p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]
+if sys.argv[4]=='1':
+    p['version']='1.0.2'
+    p['env']=['SERVICE_SYNC_INTERVAL=10s' if e.startswith('SERVICE_SYNC_INTERVAL=') else e for e in p['env']]
+json.dump(p,open(sys.argv[2],'w'))
 PY
 step lab-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/private/trust/lab-only-key.pem" --out "$BASE/private/catalog" --version "$TP819_PROJECT" --plugin-file "$BASE/private/catalog-entry.json"
 step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/lab-only-root.pem" --catalog "$BASE/private/catalog/plugin-catalog.json"
