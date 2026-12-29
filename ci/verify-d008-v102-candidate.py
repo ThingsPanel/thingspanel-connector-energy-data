@@ -1,11 +1,58 @@
 #!/usr/bin/env python3
 """Verify exact existing P014 source OCI candidate, both architectures. No device execution."""
-import hashlib,json,os,pathlib,re,struct,subprocess,tempfile,urllib.parse,urllib.request
+import hashlib,json,os,pathlib,re,struct,subprocess,sys,tempfile,urllib.error,urllib.parse,urllib.request
 REPO='thingspanel/thingspanel-connector-energy-data'
 REGISTRY='ghcr.io/'+REPO
 SOURCE='c37b60b0b9eb7b3bfb597d3f1b9f7fe5ed4c1cbf'
 TREE='5128476670ba43144b9b84bad3844cc2e7eb1e75'
 ARCHES={'amd64':62,'arm64':183}
+PREVIOUS_INDEX='sha256:4a5467b99abac8c6109ad3da276e8bdfa28c7c8afe87981f955c58d0f574dd01'
+REVIEW_PATHS={
+ '.github/workflows/acceptance-v1410.yml',
+ '.github/workflows/build-d008-v102-candidate.yml',
+ 'README.md',
+ 'ci/test_verify_d008_v102_candidate.py',
+ 'ci/v1410/README.md',
+ 'ci/v1410/install.py',
+ 'ci/v1410/run.sh',
+ 'ci/verify-d008-v102-candidate.py',
+ 'provider-configs/v1/tempo/D008-synthetic-example.voucher.json',
+ 'provider-configs/v1/tempo/README.md',
+}
+def approved_dispatch(env):
+    assert env.get('GITHUB_REPOSITORY')=='ThingsPanel/thingspanel-connector-energy-data'
+    assert env.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and env.get('GITHUB_REF')=='refs/heads/main'
+    revision=env.get('GITHUB_SHA','')
+    assert re.fullmatch(r'[0-9a-f]{40}',revision) and env.get('APPROVED_REVISION')==revision
+    return revision
+def review_guard(path,env):
+    approved=approved_dispatch(env)
+    def git(*args):return subprocess.check_output(['git','-C',str(path),*args])
+    assert git('rev-parse','HEAD').decode().strip()==approved
+    assert not git('status','--porcelain','--untracked-files=all')
+    assert git('rev-parse',SOURCE+'^{tree}').decode().strip()==TREE
+    subprocess.run(['git','-C',str(path),'merge-base','--is-ancestor',SOURCE,approved],check=True)
+    changed=set(git('diff','--name-only','-z',SOURCE,approved).decode().rstrip('\0').split('\0'))
+    assert changed==REVIEW_PATHS
+    print('PASS approved main dispatch, exact reviewed checkout and only ten allowed nonproduction paths')
+
+def verify_previous_registry(token):
+    accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
+    def get(ref):
+        req=urllib.request.Request(f'https://ghcr.io/v2/{REPO}/manifests/{ref}',headers={'Authorization':'Bearer '+token,'Accept':accept})
+        with urllib.request.urlopen(req,timeout=30) as r:return r.headers.get('Docker-Content-Digest'),r.read(2**20)
+    observed,raw=get(PREVIOUS_INDEX)
+    assert observed==PREVIOUS_INDEX and digest(raw)==PREVIOUS_INDEX
+    verify_index(json.loads(raw))
+    # The previously published 1.0.1 is digest-addressed; direct tag was
+    # verified absent. Fail closed if a separate version tag appears.
+    try:
+        get('1.0.1')
+    except urllib.error.HTTPError as e:
+        if e.code!=404:raise
+    else:
+        raise RuntimeError('unexpected existing 1.0.1 literal tag; review required')
+    print('PASS previous approved 1.0.1 immutable index unchanged; literal 1.0.1 tag remains absent')
 
 def sha(raw): return hashlib.sha256(raw).hexdigest()
 def digest(raw): return 'sha256:'+sha(raw)
@@ -41,6 +88,7 @@ def verify_files(root,source,arch):
     return h,sha(app)
 
 def main():
+    approved_dispatch(os.environ)
     source=pathlib.Path('source')
     assert subprocess.check_output(['git','-C',source,'rev-parse','HEAD'],text=True).strip()==SOURCE
     assert subprocess.check_output(['git','-C',source,'rev-parse','HEAD^{tree}'],text=True).strip()==TREE
@@ -50,6 +98,7 @@ def main():
     assert tag==f'{REGISTRY}:candidate-1.0.2-{SOURCE}-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
     q=urllib.parse.urlencode({'scope':f'repository:{REPO}:pull','service':'ghcr.io'})
     with urllib.request.urlopen('https://ghcr.io/token?'+q,timeout=20) as r: token=json.load(r)['token']
+    verify_previous_registry(token)
     accept=', '.join(('application/vnd.oci.image.index.v1+json','application/vnd.docker.distribution.manifest.list.v2+json','application/vnd.oci.image.manifest.v1+json','application/vnd.docker.distribution.manifest.v2+json'))
     def manifest(ref,expected):
         req=urllib.request.Request(f'https://ghcr.io/v2/{REPO}/manifests/{ref}',headers={'Authorization':'Bearer '+token,'Accept':accept})
@@ -86,4 +135,12 @@ def main():
         out['architectures'][arch]={'child_digest':child,'config_digest':cfg,'diff_ids':layers,'user':image['Config']['User'],'entrypoint':['/app'],'licenses_sha256':licenses,'app_sha256':app,'pulled_exact':True}
         print('PASS',arch,'actual child/config, diff_ids, ELF and all license bytes')
     pathlib.Path('candidate-evidence.json').write_text(json.dumps(out,indent=2,sort_keys=True)+'\n')
-if __name__=='__main__':main()
+if __name__=='__main__':
+    if len(sys.argv)==3 and sys.argv[1]=='--review-guard':
+        review_guard(pathlib.Path(sys.argv[2]),os.environ)
+    elif sys.argv[1:]==['--previous-registry']:
+        q=urllib.parse.urlencode({'scope':f'repository:{REPO}:pull','service':'ghcr.io'})
+        with urllib.request.urlopen('https://ghcr.io/token?'+q,timeout=20) as r:token=json.load(r)['token']
+        verify_previous_registry(token)
+    elif len(sys.argv)==1:main()
+    else:raise SystemExit('invalid verification mode')

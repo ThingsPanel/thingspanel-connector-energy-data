@@ -2,6 +2,11 @@ name: P014 isolated ThingsPanel v1.4.10 acceptance
 on:
   workflow_dispatch:
     inputs:
+      approved_revision:
+        description: 'Required only for packaged candidate mode: root-approved exact current main workflow revision'
+        required: false
+        type: string
+        default: ''
       candidate_ref:
         description: 'Optional exact approved P014 AMD64 child immutable digest ref; all three candidate inputs required'
         required: false
@@ -24,6 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
+      APPROVED_REVISION: ${{ inputs.approved_revision }}
       TP819_CANDIDATE_REF: ${{ inputs.candidate_ref }}
       TP819_CANDIDATE_CONFIG: ${{ inputs.candidate_config }}
       TP819_CANDIDATE_APP_SHA256: ${{ inputs.candidate_app_sha256 }}
@@ -31,7 +37,15 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Guard approved packaged candidate dispatch
+        if: inputs.candidate_ref != '' || inputs.candidate_config != '' || inputs.candidate_app_sha256 != '' || inputs.approved_revision != ''
+        run: |
+          set -euo pipefail
+          python3 ci/verify-d008-v102-candidate.py --review-guard .
+          [[ "$TP819_CANDIDATE_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-energy-data@sha256:[0-9a-f]{64}$ ]]
+          [[ "$TP819_CANDIDATE_CONFIG" =~ ^sha256:[0-9a-f]{64}$ && "$TP819_CANDIDATE_APP_SHA256" =~ ^[0-9a-f]{64}$ ]]
       - name: Actual isolated platform acceptance (no publication)
         run: |
           export TP819_LAB_DIR="$RUNNER_TEMP/$TP819_PROJECT/stack"
