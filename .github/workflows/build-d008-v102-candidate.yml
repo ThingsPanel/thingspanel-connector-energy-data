@@ -1,0 +1,93 @@
+name: P014 D008 1.0.2 exact candidate image (not release)
+on:
+  workflow_dispatch:
+    inputs:
+      approved_revision:
+        description: 'Root-approved exact current main workflow revision'
+        required: true
+        type: string
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: p014-d008-v102-candidate-c37b60b
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'ThingsPanel/thingspanel-connector-energy-data' && github.ref == 'refs/heads/main' && inputs.approved_revision == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      APPROVED_REVISION: ${{ inputs.approved_revision }}
+      TP819_P014_SOURCE: c37b60b0b9eb7b3bfb597d3f1b9f7fe5ed4c1cbf
+      TP819_P014_TREE: 5128476670ba43144b9b84bad3844cc2e7eb1e75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: review
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c37b60b0b9eb7b3bfb597d3f1b9f7fe5ed4c1cbf
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: source/go.mod
+      - name: Verify source tree and new unique candidate tag
+        id: identity
+        run: |
+          set -euo pipefail
+          python3 review/ci/verify-d008-v102-candidate.py --review-guard review
+          python3 review/ci/verify-d008-v102-candidate.py --previous-registry
+          [[ -z "$(git -C source status --porcelain --untracked-files=all)" ]]
+          [[ "$(git -C source rev-parse HEAD)" == "$TP819_P014_SOURCE" ]]
+          [[ "$(git -C source rev-parse HEAD^{tree})" == "$TP819_P014_TREE" ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          TAG="candidate-1.0.2-$TP819_P014_SOURCE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export TAG
+          python3 - <<'PY'
+          import json,os,urllib.error,urllib.parse,urllib.request
+          repo='thingspanel/thingspanel-connector-energy-data'
+          q=urllib.parse.urlencode({'scope':f'repository:{repo}:pull','service':'ghcr.io'})
+          with urllib.request.urlopen('https://ghcr.io/token?'+q,timeout=20) as r: token=json.load(r)['token']
+          req=urllib.request.Request('https://ghcr.io/v2/'+repo+'/manifests/'+os.environ['TAG'],headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.oci.image.index.v1+json'})
+          try:
+              with urllib.request.urlopen(req,timeout=20): raise RuntimeError('candidate tag already exists')
+          except urllib.error.HTTPError as e:
+              if e.code != 404: raise
+          PY
+          echo "tag=ghcr.io/thingspanel/thingspanel-connector-energy-data:$TAG" >> "$GITHUB_OUTPUT"
+          (cd source && go test -race -count=1 ./... && go vet ./... && go build ./...)
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build exact immutable source candidate only
+        id: publish
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: ./source
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.identity.outputs.tag }}
+          provenance: false
+          sbom: false
+      - name: Verify registry index, both children, app and all license files
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+          CANDIDATE_TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 review/ci/verify-d008-v102-candidate.py
+          cat candidate-evidence.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P014-v102-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate-evidence.json
+          if-no-files-found: error
+          retention-days: 30

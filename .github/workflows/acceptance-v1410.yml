@@ -1,6 +1,32 @@
 name: P014 isolated ThingsPanel v1.4.10 acceptance
 on:
   workflow_dispatch:
+    inputs:
+      approved_revision:
+        description: 'Required only for packaged candidate mode: root-approved exact current main workflow revision'
+        required: false
+        type: string
+        default: ''
+      raw_package_install_only:
+        description: 'Install and verify original immutable package, no fixture CA or provider bindings'
+        required: false
+        type: boolean
+        default: false
+      candidate_ref:
+        description: 'Optional exact approved P014 AMD64 child immutable digest ref; all three candidate inputs required'
+        required: false
+        type: string
+        default: ''
+      candidate_config:
+        description: 'Verified exact candidate AMD64 config digest'
+        required: false
+        type: string
+        default: ''
+      candidate_app_sha256:
+        description: 'Verified exact AMD64 app SHA256'
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -8,11 +34,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
+      APPROVED_REVISION: ${{ inputs.approved_revision }}
+      TP819_RAW_PACKAGE_ONLY: ${{ inputs.raw_package_install_only }}
+      TP819_CANDIDATE_REF: ${{ inputs.candidate_ref }}
+      TP819_CANDIDATE_CONFIG: ${{ inputs.candidate_config }}
+      TP819_CANDIDATE_APP_SHA256: ${{ inputs.candidate_app_sha256 }}
       TP819_PROJECT: tp819-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Guard approved packaged candidate dispatch
+        if: inputs.raw_package_install_only || inputs.candidate_ref != '' || inputs.candidate_config != '' || inputs.candidate_app_sha256 != '' || inputs.approved_revision != ''
+        run: |
+          set -euo pipefail
+          python3 ci/verify-d008-v102-candidate.py --review-guard .
+          [[ "$TP819_CANDIDATE_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-energy-data@sha256:[0-9a-f]{64}$ ]]
+          [[ "$TP819_CANDIDATE_CONFIG" =~ ^sha256:[0-9a-f]{64}$ && "$TP819_CANDIDATE_APP_SHA256" =~ ^[0-9a-f]{64}$ ]]
       - name: Actual isolated platform acceptance (no publication)
         run: |
           export TP819_LAB_DIR="$RUNNER_TEMP/$TP819_PROJECT/stack"
@@ -22,7 +61,7 @@ jobs:
           # identities must also be owned by root for cap_drop: ALL containers.
           # Use the disposable runner's root install path, not permissive chmod.
           rc=0
-          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_CANDIDATE_REF=$TP819_CANDIDATE_REF" "TP819_CANDIDATE_CONFIG=$TP819_CANDIDATE_CONFIG" "TP819_CANDIDATE_APP_SHA256=$TP819_CANDIDATE_APP_SHA256" "TP819_RAW_PACKAGE_ONLY=$TP819_RAW_PACKAGE_ONLY" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
           # Hand only the sanitized artifact and its directories back to runner.
           if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
             sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"

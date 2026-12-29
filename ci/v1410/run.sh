@@ -6,6 +6,16 @@ umask 077
 [[ "$(id -u)" == 0 ]]
 [[ "$TP819_PROJECT" =~ ^tp819-ci-[0-9]+-[0-9]+$ ]]
 [[ "$TP819_LAB_DIR" == "$RUNNER_TEMP/$TP819_PROJECT/stack" && "$TP819_EVIDENCE" == "$RUNNER_TEMP/$TP819_PROJECT/evidence" ]]
+RAW_ONLY=0
+case "${TP819_RAW_PACKAGE_ONLY:-false}" in
+  true)
+    RAW_ONLY=1
+    [[ "${TP819_CANDIDATE_REF:-}" =~ ^ghcr\.io/thingspanel/thingspanel-connector-energy-data@sha256:[0-9a-f]{64}$ ]]
+    [[ "${TP819_CANDIDATE_CONFIG:-}" =~ ^sha256:[0-9a-f]{64}$ && "${TP819_CANDIDATE_APP_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]
+    ;;
+  false|'') ;;
+  *) exit 1 ;;
+esac
 REPO=$(pwd -P)
 CI="$REPO/ci/v1410"
 BASE=$(dirname "$TP819_LAB_DIR")
@@ -129,6 +139,7 @@ note 'PASS official unmodified linux/amd64 Agent SHA256 baf9c6f92c012e97fe4797d0
 # Build only a local image. No login, push, registry publication, or marketplace calls.
 # Ephemeral private fixture CA; production build stays unmodified. Only a
 # lab-only image adds the public CA to the normal trust store.
+if ((!RAW_ONLY)); then
 STAGE=prepare-synthetic-tls
 mkdir -m 700 "$BASE/private/cert" "$BASE/private/lab-image"
 mkdir -m 755 "$BASE/private/fixture"
@@ -141,7 +152,41 @@ step fixture-cert openssl x509 -req -in "$BASE/private/cert/server.csr" -CA "$BA
 chmod 444 "$BASE/private/fixture/"{server.key,server.crt}
 printf '{"anchor":%s,"phase":"baseline"}\n' "$(( $(date +%s)-60 ))" > "$BASE/private/fixture/state.json"
 chmod 444 "$BASE/private/fixture/state.json"
-step build-production-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:base" "$REPO"
+fi
+# Packaged mode uses the exact root-reviewed AMD64 child/config/app.
+# Source-only testing remains available unchanged for prior branches.
+PACKAGED=0
+if [[ -n "${TP819_CANDIDATE_REF:-}" || -n "${TP819_CANDIDATE_CONFIG:-}" || -n "${TP819_CANDIDATE_APP_SHA256:-}" ]]; then
+  STAGE=verify-package-inputs
+  [[ "$TP819_CANDIDATE_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-energy-data@sha256:[0-9a-f]{64}$ ]]
+  [[ "$TP819_CANDIDATE_CONFIG" =~ ^sha256:[0-9a-f]{64}$ && "$TP819_CANDIDATE_APP_SHA256" =~ ^[0-9a-f]{64}$ ]]
+  PACKAGED=1
+  step pull-exact-p014-candidate docker pull --platform linux/amd64 "$TP819_CANDIDATE_REF"
+  STAGE=verify-exact-package
+  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Id}}')" == "$TP819_CANDIDATE_CONFIG" ]]
+  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
+  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Config.User}}')" == 10001 ]]
+  docker tag "$TP819_CANDIDATE_REF" "$TP819_PROJECT-p014:base"
+  note "PASS exact immutable P014 packaged candidate $TP819_CANDIDATE_REF config $TP819_CANDIDATE_CONFIG (test-only CA derivative follows)"
+else
+  step build-production-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:base" "$REPO"
+fi
+STAGE=base-app-proof
+BASE_CID=$(docker create "$TP819_PROJECT-p014:base")
+[[ "$BASE_CID" =~ ^[0-9a-f]{64}$ ]]
+docker cp "$BASE_CID:/app" "$BASE/private/base-app.bin"
+docker rm "$BASE_CID" >/dev/null
+APP_SHA=$(sha256sum "$BASE/private/base-app.bin" | awk '{print $1}')
+[[ "$APP_SHA" =~ ^[0-9a-f]{64}$ ]]
+if ((PACKAGED)); then [[ "$APP_SHA" == "$TP819_CANDIDATE_APP_SHA256" ]]; fi
+if ((RAW_ONLY)); then
+  # No fixture CA, no simulator, no provider requests or access records.
+  [[ "$PACKAGED" == 1 ]]
+  docker tag "$TP819_PROJECT-p014:base" "$TP819_PROJECT-p014:local"
+  [[ "$(docker image inspect "$TP819_PROJECT-p014:local" --format '{{.Id}}')" == "$TP819_CANDIDATE_CONFIG" ]]
+  note "PASS original package unchanged (no CA derivative) config $TP819_CANDIDATE_CONFIG app SHA256 $APP_SHA"
+else
+chmod 644 "$BASE/private/lab-image/ca.crt"
 cat > "$BASE/private/lab-image/Dockerfile" <<DOCKERFILE
 FROM $TP819_PROJECT-p014:base
 USER 0
@@ -150,29 +195,43 @@ RUN cat /tmp/lab-ca.crt >> /etc/ssl/certs/ca-certificates.crt && rm /tmp/lab-ca.
 USER 10001
 DOCKERFILE
 step build-local-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:local" "$BASE/private/lab-image"
+STAGE=verify-test-ca-app-identity
+CA_CID=$(docker create "$TP819_PROJECT-p014:local")
+[[ "$CA_CID" =~ ^[0-9a-f]{64}$ ]]
+docker cp "$CA_CID:/app" "$BASE/private/ca-app.bin"
+docker rm "$CA_CID" >/dev/null
+cmp "$BASE/private/base-app.bin" "$BASE/private/ca-app.bin"
+note "PASS fixture CA derived image retains exact base app SHA256 $APP_SHA; not release image"
+fi
 STAGE=image-policy
 IMAGE=$(docker image inspect "$TP819_PROJECT-p014:local" --format '{{.Id}}')
 [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
 python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
 import json,subprocess,sys
 x=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]; assert x['Os']=='linux' and x['Architecture']=='amd64'
-c=x['Config']; assert not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
+c=x['Config']; assert c['User']=='10001' and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
 PY
 note "PASS local image $IMAGE linux/amd64; no labels/volumes/onbuild"
 # Signed operator catalog with a unique key for this disposable runner only.
 step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
-python3 - "$CI/catalog-entry.json" "$BASE/private/catalog-entry.json" "$IMAGE" <<'PY'
+python3 - "$CI/catalog-entry.json" "$BASE/private/catalog-entry.json" "$IMAGE" "$PACKAGED" <<'PY'
 import json,sys
-p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]; json.dump(p,open(sys.argv[2],'w'))
+p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]
+if sys.argv[4]=='1':
+    p['version']='1.0.2'
+    p['env']=['SERVICE_SYNC_INTERVAL=10s' if e.startswith('SERVICE_SYNC_INTERVAL=') else e for e in p['env']]
+json.dump(p,open(sys.argv[2],'w'))
 PY
 step lab-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/private/trust/lab-only-key.pem" --out "$BASE/private/catalog" --version "$TP819_PROJECT" --plugin-file "$BASE/private/catalog-entry.json"
 step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/lab-only-root.pem" --catalog "$BASE/private/catalog/plugin-catalog.json"
+if ((!RAW_ONLY)); then
 # Simulator has no exposed port; P014's egress allowlist is this one /32 fixture.
 step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./lab/simulator' -- "$REPO" "$BASE/private/simulator"
 # Container runs nonroot, so make only binary and synthetic fixture directory readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
 step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --network-alias www.calendrier-tempo.fr --env P014_TEMPO_FIXTURE_ADDR=:443 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture,target=/fixture,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+fi
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
 # Capture only fixed, non-secret install fields even on a failing activation.
@@ -184,6 +243,12 @@ python3 "$CI/install_evidence.py" "$BASE/private/install.log" >> "$E"
 python3 "$CI/activation_evidence.py" >> "$E"
 if ((install_rc)); then exit "$install_rc"; fi
 note 'PASS official API install state enabled; not merely a health probe'
+if ((RAW_ONLY)); then
+  STAGE=raw-package-running-identity
+  python3 "$CI/activation_evidence.py" --require-raw "$TP819_CANDIDATE_CONFIG" "$TP819_CANDIDATE_APP_SHA256" >> "$E" 2>"$BASE/private/raw-running-identity.log"
+  note 'PASS original exact candidate stock install and health; no simulator, no provider binding, no external data access'
+  exit 0
+fi
 STAGE=actual-tenant-discovery-bind
 note "START $STAGE"
 set +e
