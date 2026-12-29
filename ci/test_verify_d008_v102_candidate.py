@@ -1,4 +1,4 @@
-import importlib.util,copy,json,pathlib,shutil,struct,tempfile,unittest,urllib.error
+import importlib.util,copy,json,os,pathlib,shutil,struct,subprocess,sys,tempfile,unittest,urllib.error
 from unittest.mock import patch
 from pathlib import Path
 P=Path(__file__).resolve().parent
@@ -57,4 +57,32 @@ class CandidateEvidence(unittest.TestCase):
       m.verify_previous_registry('synthetic')
     with patch.object(m,'PREVIOUS_INDEX',d),patch.object(m.urllib.request,'urlopen',return_value=Reply()):
       with self.assertRaises(RuntimeError):m.verify_previous_registry('synthetic')
+ def test_raw_running_identity_strict(self):
+    with tempfile.TemporaryDirectory() as temp:
+      root=Path(temp);docker=root/'docker'
+      script="""#!%s
+import json,os,pathlib,sys
+a=sys.argv[1:];cid='a'*64
+if a[:2]==['exec','tp-agent-tp819-ci-1-1']:
+ print(json.dumps({'instances':{'energy-data':{'container_id':cid,'container_name':'tp-agent-prepared-'+'b'*40,'generation':1,'start_intent':True,'started':True,'stop_intent':False,'revoked':False}}}))
+elif a[:3]==['inspect','--format','{{json .State}}']:
+ print(json.dumps({'Running':True,'StartedAt':'synthetic'}))
+elif a[:3]==['inspect','--format','{{.Id}}']:
+ print(cid)
+elif a[:3]==['inspect','--format','{{.Image}}']:
+ print(os.environ['MOCK_IMAGE'])
+elif a[:2]==['exec',cid]:
+ print(json.dumps({'status':'ok','serviceIdentifier':'energy-data'}))
+elif a[:2]==['cp',cid+':/app']:
+ pathlib.Path(a[2]).write_bytes(b'synthetic-app')
+else:raise SystemExit(1)
+"""%sys.executable
+      docker.write_text(script);docker.chmod(0o700)
+      image='sha256:'+'1'*64;app=m.sha(b'synthetic-app')
+      env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],'TP819_PROJECT':'tp819-ci-1-1','MOCK_IMAGE':image}
+      args=[sys.executable,str(P/'v1410'/'activation_evidence.py'),'--require-raw',image,app]
+      r=subprocess.run(args,env=env,capture_output=True,text=True)
+      self.assertEqual(r.returncode,0,r.stderr);self.assertIn('PASS actual running original image config and app bytes exactly match',r.stdout)
+      self.assertNotEqual(subprocess.run(args,env=dict(env,MOCK_IMAGE='sha256:'+'9'*64),capture_output=True).returncode,0)
+      self.assertNotEqual(subprocess.run(args[:-1]+['0'*64],env=env,capture_output=True).returncode,0)
 if __name__=='__main__':unittest.main()

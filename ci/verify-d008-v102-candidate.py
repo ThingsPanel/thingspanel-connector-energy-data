@@ -13,6 +13,7 @@ REVIEW_PATHS={
  'README.md',
  'ci/test_verify_d008_v102_candidate.py',
  'ci/v1410/README.md',
+ 'ci/v1410/activation_evidence.py',
  'ci/v1410/install.py',
  'ci/v1410/run.sh',
  'ci/verify-d008-v102-candidate.py',
@@ -34,7 +35,7 @@ def review_guard(path,env):
     subprocess.run(['git','-C',str(path),'merge-base','--is-ancestor',SOURCE,approved],check=True)
     changed=set(git('diff','--name-only','-z',SOURCE,approved).decode().rstrip('\0').split('\0'))
     assert changed==REVIEW_PATHS
-    print('PASS approved main dispatch, exact reviewed checkout and only ten allowed nonproduction paths')
+    print('PASS approved main dispatch, exact reviewed checkout and only eleven allowed nonproduction paths')
 
 def verify_previous_registry(token):
     accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
