@@ -68,37 +68,52 @@ def bind():
         print('PASS',kind,'real discovery and bind API',flush=True)
     assert len({p['device_id'] for p in state['profiles'].values()})==2
 
+def classify_current(kind,did,rows,now):
+    """Only fixed nonsecret reasons; acceptance predicate unchanged."""
+    if not isinstance(rows,list): return 'wrong-response-shape',None
+    rows={r['key']:r for r in rows if r.get('device_id')==did and r.get('ts') is not None}
+    if not rows: return 'no-current-telemetry',None
+    vals={k:r.get('value') for k,r in rows.items()}
+    fixed={'provider_id':'calendrier-tempo','source_id':'ci-'+kind,'metric':'price','series_type':'scheduled','unit':'EUR/kWh','source_timezone':'Europe/Paris','market_timezone':'Europe/Paris','region':'FR','data_source_url':'https://www.calendrier-tempo.fr/api-tempo'}
+    if any(vals.get(k)!=v for k,v in fixed.items()): return 'provenance-mismatch',None
+    if vals.get('has_current') is not True: return 'current-unavailable',None
+    if not all(s in vals.get('attribution','') for s in ('calendrier-tempo.fr','operator-confirmed TTC rates')) or 'CC BY 4.0 color calendar' not in vals.get('data_license','') or 'no interpolation or billing claim' not in vals.get('data_changes',''): return 'attribution-mismatch',None
+    try:
+        obs=parse_ts(vals['observed_at']);fetched=parse_ts(vals['fetched_at']);ts=parse_ts(rows['current_value']['ts'])
+        if abs(obs-fetched)>.01 or not 0<=now-obs<3600 or not 0<=now-ts<3600: return 'observation-time-mismatch',None
+        expected,a,b=expected_at(kind,datetime.datetime.fromtimestamp(ts,datetime.timezone.utc))
+        if not number_equal(vals.get('current_value'),expected): return 'owner-rate-mismatch',None
+        if parse_ts(vals['current_valid_from'])!=a.timestamp() or parse_ts(vals['current_valid_to'])!=b.timestamp(): return 'current-interval-mismatch',None
+        data=json.loads(vals['series_json']) if isinstance(vals['series_json'],str) else vals['series_json']
+        if not isinstance(data,list) or not number_equal(vals.get('interval_count'),len(data)) or not any(number_equal(d.get('value'),expected) and parse_ts(d['start'])==a.timestamp() and parse_ts(d['end'])==b.timestamp() for d in data): return 'series-mismatch',None
+        if any(not d['start'].endswith('Z') or not d['end'].endswith('Z') or parse_ts(d['start'])>=parse_ts(d['end']) for d in data): return 'series-invalid',None
+        if any(parse_ts(x['end'])>parse_ts(y['start']) for x,y in zip(data,data[1:])): return 'series-invalid',None
+    except (TypeError,ValueError,KeyError,OverflowError): return 'invalid-current-field',None
+    return 'valid',{'value':expected,'ts':ts}
+
 def readback():
     _,tenant=init();state=read_private('d008-bound.json');profiles=state['profiles'];assert set(profiles)==set(TEMPO_KINDS)
     def discover(info,bound):
         r=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':info['voucher'],'page':1,'page_size':10})
         return any(row.get('device_number')==info['device_number'] and row.get('is_bind',False) is bound for row in r.get('list',[]))
+    last_current={}
     def current(kind,info):
-        did=info['device_id'];rows=api('GET','/api/v1/telemetry/datas/current/'+did,tenant)
-        if not isinstance(rows,list):return None
-        rows={r['key']:r for r in rows if r.get('device_id')==did and r.get('ts') is not None}
-        vals={k:r.get('value') for k,r in rows.items()}
-        fixed={'provider_id':'calendrier-tempo','source_id':'ci-'+kind,'metric':'price','series_type':'scheduled','unit':'EUR/kWh','source_timezone':'Europe/Paris','market_timezone':'Europe/Paris','region':'FR','data_source_url':'https://www.calendrier-tempo.fr/api-tempo'}
-        if any(vals.get(k)!=v for k,v in fixed.items()) or vals.get('has_current') is not True:return None
-        if not all(s in vals.get('attribution','') for s in ('calendrier-tempo.fr','operator-confirmed TTC rates')) or 'CC BY 4.0 color calendar' not in vals.get('data_license','') or 'no interpolation or billing claim' not in vals.get('data_changes',''):return None
-        obs=parse_ts(vals['observed_at']);fetched=parse_ts(vals['fetched_at']);ts=parse_ts(rows['current_value']['ts'])
-        if abs(obs-fetched)>.01 or not 0<=time.time()-obs<3600 or not 0<=time.time()-ts<3600:return None
-        # Observation is oldest included color receipt, not necessarily current
-        # selection time. Use platform actual write time to resolve period.
-        expected,a,b=expected_at(kind,datetime.datetime.fromtimestamp(ts,datetime.timezone.utc))
-        if not number_equal(vals.get('current_value'),expected) or parse_ts(vals['current_valid_from'])!=a.timestamp() or parse_ts(vals['current_valid_to'])!=b.timestamp():return None
-        data=json.loads(vals['series_json']) if isinstance(vals['series_json'],str) else vals['series_json']
-        if not isinstance(data,list) or not number_equal(vals.get('interval_count'),len(data)) or not any(number_equal(d.get('value'),expected) and parse_ts(d['start'])==a.timestamp() and parse_ts(d['end'])==b.timestamp() for d in data):return None
-        if any(not d['start'].endswith('Z') or not d['end'].endswith('Z') or parse_ts(d['start'])>=parse_ts(d['end']) for d in data):return None
-        if any(parse_ts(x['end'])>parse_ts(y['start']) for x,y in zip(data,data[1:])):return None
-        return {'value':expected,'ts':ts}
+        did=info['device_id']
+        rows=api('GET','/api/v1/telemetry/datas/current/'+did,tenant)
+        why,result=classify_current(kind,did,rows,time.time())
+        last_current[kind]=why
+        return result
     def history(info,seen):
         rows=api('GET','/api/v1/telemetry/datas/history',tenant,query={'device_id':info['device_id'],'key':'current_value','start_time':state['started']-120,'end_time':int(time.time())+1})
         return isinstance(rows,list) and any(r.get('device_id')==info['device_id'] and r.get('key')=='current_value' and number_equal(r.get('value'),seen['value']) and r.get('ts') is not None and abs(parse_ts(r['ts'])-seen['ts'])<2 for r in rows)
     for kind in TEMPO_KINDS:
         info=profiles[kind]
         wait(kind,'bound device discovery',lambda:discover(info,True))
-        seen=wait(kind,'current owner tariff',lambda:current(kind,info))
+        try:
+            seen=wait(kind,'current owner tariff',lambda:current(kind,info))
+        except RuntimeError:
+            print('DIAG',kind,'current-category='+last_current.get(kind,'api-unavailable'),flush=True)
+            raise
         wait(kind,'history owner tariff',lambda:history(info,seen))
         wait(kind,'online state',lambda:(lambda r:r.get('is_online')==1 and r.get('device_status')==1)(api('GET','/api/v1/device/online/status/'+info['device_id'],tenant)))
     for kind in TEMPO_KINDS:

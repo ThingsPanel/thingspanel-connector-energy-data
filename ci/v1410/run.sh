@@ -219,7 +219,7 @@ set +e
 python3 "$CI/tempo_stock.py" readback > "$BASE/private/$STAGE.log" 2>&1
 tempo_readback_rc=$?
 set -e
-grep -E '^(PASS|FAIL) (tempo-a|tempo-b) (bound device discovery|current owner tariff|history owner tariff|online state|unbound device discovery)$|^PASS tempo shared feed role/day no duplicate$' "$BASE/private/$STAGE.log" >> "$E" || true
+grep -E '^(PASS|FAIL) (tempo-a|tempo-b) (bound device discovery|current owner tariff|history owner tariff|online state|unbound device discovery)$|^PASS tempo shared feed role/day no duplicate$|^DIAG (tempo-a|tempo-b) current-category=(api-unavailable|wrong-response-shape|no-current-telemetry|provenance-mismatch|current-unavailable|attribution-mismatch|observation-time-mismatch|owner-rate-mismatch|current-interval-mismatch|series-mismatch|series-invalid|invalid-current-field)$' "$BASE/private/$STAGE.log" >> "$E" || true
 if ((tempo_readback_rc)); then exit "$tempo_readback_rc"; fi
 note "PASS $STAGE"
 note 'PASS D008 two synthetic contracts: actual tenant discovery/bind/current/history/online/unbind and shared fixture feed'
