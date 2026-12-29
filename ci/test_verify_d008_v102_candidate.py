@@ -12,9 +12,9 @@ class CandidateEvidence(unittest.TestCase):
     for mutation in ({'manifests':idx['manifests'][:1]}, {'manifests':idx['manifests']+[idx['manifests'][0]]}, {'manifests':[idx['manifests'][0],dict(idx['manifests'][1],digest=a)]}):
       with self.assertRaises(AssertionError):m.verify_index(mutation)
  def test_exact_config(self):
-    d='sha256:'+'1'*64;cfg={'Id':d,'Os':'linux','Architecture':'amd64','Config':{'User':'10001','Entrypoint':['/app'],'Env':['PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin']},'RootFS':{'Layers':[d]}}
+    d='sha256:'+'1'*64;cfg={'Id':d,'Os':'linux','Architecture':'amd64','Config':{'User':'65534:65534','Entrypoint':['/app'],'Env':['PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin']},'RootFS':{'Layers':[d]}}
     self.assertEqual(m.verify_config(cfg,'amd64',d),[d])
-    for key,val in [('User','0'),('Entrypoint',['/other']),('Env',['UNEXPECTED=1']),('Labels',{'bad':'1'})]:
+    for key,val in [('User','0'),('User','10001'),('Entrypoint',['/other']),('Env',['UNEXPECTED=1']),('Labels',{'bad':'1'})]:
       bad=copy.deepcopy(cfg);bad['Config'][key]=val
       with self.assertRaises(AssertionError):m.verify_config(bad,'amd64',d)
     with self.assertRaises(AssertionError):m.verify_config(cfg,'arm64',d)
@@ -86,25 +86,27 @@ else:raise SystemExit(1)
       self.assertNotEqual(subprocess.run(args,env=dict(env,MOCK_IMAGE='sha256:'+'9'*64),capture_output=True).returncode,0)
       self.assertNotEqual(subprocess.run(args[:-1]+['0'*64],env=env,capture_output=True).returncode,0)
  def test_held_candidate_reads_tag_and_exact_index(self):
-    a='sha256:'+'1'*64;b='sha256:'+'2'*64
-    raw=json.dumps({'manifests':[{'platform':{'os':'linux','architecture':'amd64'},'digest':a},{'platform':{'os':'linux','architecture':'arm64'},'digest':b}]}).encode()
-    d=m.digest(raw);seen=[]
+    def make(a,b):
+      return json.dumps({'manifests':[{'platform':{'os':'linux','architecture':'amd64'},'digest':'sha256:'+a*64},{'platform':{'os':'linux','architecture':'arm64'},'digest':'sha256:'+b*64}]}).encode()
+    raw1=make('1','2');raw2=make('3','4');d1=m.digest(raw1);d2=m.digest(raw2);seen=[]
     class Reply:
-      headers={'Docker-Content-Digest':d}
-      def read(self,n):return raw
+      def __init__(self,d,raw):self.headers={'Docker-Content-Digest':d};self.raw=raw
+      def read(self,n):return self.raw
       def __enter__(self):return self
       def __exit__(self,*args):pass
     def request(req,timeout):
-      seen.append(req.full_url.rsplit('/',1)[1])
-      return Reply()
-    with patch.object(m,'HELD_INDEX',d),patch.object(m.urllib.request,'urlopen',side_effect=request):
+      ref=req.full_url.rsplit('/',1)[1];seen.append(ref)
+      return Reply(d1,raw1) if ref in (m.HELD_TAG,d1) else Reply(d2,raw2)
+    with patch.object(m,'HELD_INDEX',d1),patch.object(m,'HELD_UID_INDEX',d2),patch.object(m.urllib.request,'urlopen',side_effect=request):
       m.verify_held_registry('synthetic')
-    self.assertEqual(seen,[m.HELD_TAG,d])
-    with patch.object(m,'HELD_INDEX','sha256:'+'7'*64),patch.object(m.urllib.request,'urlopen',return_value=Reply()):
+    self.assertEqual(seen,[m.HELD_TAG,d1,m.HELD_UID_TAG,d2])
+    with patch.object(m,'HELD_INDEX',d1),patch.object(m,'HELD_UID_INDEX',d2),patch.object(m.urllib.request,'urlopen',return_value=Reply(d1,raw1)):
       with self.assertRaises(AssertionError):m.verify_held_registry('synthetic')
  def test_held_package_inputs_can_never_enter_stock_gate(self):
     base={'TP819_CANDIDATE_REF':m.REGISTRY+'@sha256:'+'1'*64,'TP819_CANDIDATE_CONFIG':'sha256:'+'2'*64,'TP819_CANDIDATE_APP_SHA256':'3'*64}
     m.reject_held_package_inputs(base)
-    for key,value in [('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_INDEX),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_AMD64_CHILD),('TP819_CANDIDATE_CONFIG',m.HELD_AMD64_CONFIG),('TP819_CANDIDATE_APP_SHA256',m.HELD_AMD64_APP),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.PREVIOUS_INDEX)]:
+    # Packaging-only correction legitimately retains the prior corrected app.
+    m.reject_held_package_inputs(dict(base,TP819_CANDIDATE_APP_SHA256='02815dc70e65936ffb0fa6bb084bdf08a777203f91bf501e7937395a557072d4'))
+    for key,value in [('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_INDEX),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_AMD64_CHILD),('TP819_CANDIDATE_CONFIG',m.HELD_AMD64_CONFIG),('TP819_CANDIDATE_APP_SHA256',m.HELD_AMD64_APP),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.PREVIOUS_INDEX),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_UID_INDEX),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_UID_AMD64_CHILD),('TP819_CANDIDATE_CONFIG',m.HELD_UID_AMD64_CONFIG),('TP819_CANDIDATE_REF',m.REGISTRY+'@'+m.HELD_UID_ARM64_CHILD),('TP819_CANDIDATE_CONFIG',m.HELD_UID_ARM64_CONFIG)]:
       with self.assertRaises(AssertionError):m.reject_held_package_inputs(dict(base,**{key:value}))
 if __name__=='__main__':unittest.main()

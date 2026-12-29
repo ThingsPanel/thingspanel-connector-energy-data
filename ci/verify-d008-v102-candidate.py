@@ -3,8 +3,8 @@
 import hashlib,json,os,pathlib,re,struct,subprocess,sys,tempfile,urllib.error,urllib.parse,urllib.request
 REPO='thingspanel/thingspanel-connector-energy-data'
 REGISTRY='ghcr.io/'+REPO
-SOURCE='41bff6ee5375166aca9affb04eef306f6d1f6967'
-TREE='20fded7ffd8406d5e9882671fbed65e41fa109bc'
+SOURCE='1ea8c56896980056382088bc0b9166c49cafad01'
+TREE='5b2539eff428e6aabb5939fd7d3084395040551b'
 ARCHES={'amd64':62,'arm64':183}
 PREVIOUS_INDEX='sha256:4a5467b99abac8c6109ad3da276e8bdfa28c7c8afe87981f955c58d0f574dd01'
 # Earlier immutable candidate was built before the contract expiry fix. Never
@@ -14,6 +14,16 @@ HELD_TAG='candidate-1.0.2-c37b60b0b9eb7b3bfb597d3f1b9f7fe5ed4c1cbf-52430863958-1
 HELD_AMD64_CHILD='sha256:e892006f4b5b4996f7c0c6e44ed58dfaf7e11ab12e7db57bb94f37aaa416b35b'
 HELD_AMD64_CONFIG='sha256:72e6245798265104c32553b4d6ee43b99365b9cd3d2f98b0d3e9de056c723284'
 HELD_AMD64_APP='93344ded94d479712802982aed564020687a3ff36796deb008fc977bf5eb2902'
+# The second held candidate has corrected application logic but uses an
+# image UID incompatible with the official archive validator. The new
+# package can legitimately contain the same app bytes; only its old image
+# refs/config are forbidden.
+HELD_UID_INDEX='sha256:f7d0fa01cdb45dd4df4e4769b69abd178e5500966495c14db492a38a3e440752'
+HELD_UID_TAG='candidate-1.0.2-41bff6ee5375166aca9affb04eef306f6d1f6967-52433759659-1'
+HELD_UID_AMD64_CHILD='sha256:d120774d5aee81d8b22031a1bb551152fa7a4fd2523b42d7f7ad24ed24a9118e'
+HELD_UID_AMD64_CONFIG='sha256:f0e6bc56cb71efdbb16edcb9627b5f0a3fa9a55e8b08d43dca8474520b76d2f5'
+HELD_UID_ARM64_CHILD='sha256:e7cd32704f62b008d183bbd804c718e16469202e6ff80cfed738cd06cbb1f809'
+HELD_UID_ARM64_CONFIG='sha256:018cbb970935d15308bfd90c3578a6e9f4957dcd857111dd6dda9ed7f1cfe32c'
 REVIEW_PATHS={
  '.github/workflows/build-d008-v102-candidate.yml',
  'ci/test_verify_d008_v102_candidate.py',
@@ -31,8 +41,8 @@ def reject_held_package_inputs(env):
     config=env.get('TP819_CANDIDATE_CONFIG','')
     app=env.get('TP819_CANDIDATE_APP_SHA256','')
     if ref or config or app:
-        assert ref not in {REGISTRY+'@'+x for x in (HELD_INDEX,HELD_AMD64_CHILD,PREVIOUS_INDEX)}
-        assert config not in (HELD_AMD64_CONFIG,'sha256:64fab3c7e45f28669f549ea968347483160cda212a8dd0f220b9871e3cf701c8')
+        assert ref not in {REGISTRY+'@'+x for x in (HELD_INDEX,HELD_AMD64_CHILD,HELD_UID_INDEX,HELD_UID_AMD64_CHILD,HELD_UID_ARM64_CHILD,PREVIOUS_INDEX)}
+        assert config not in (HELD_AMD64_CONFIG,HELD_UID_AMD64_CONFIG,HELD_UID_ARM64_CONFIG,'sha256:64fab3c7e45f28669f549ea968347483160cda212a8dd0f220b9871e3cf701c8')
         assert app!=HELD_AMD64_APP
 
 def review_guard(path,env):
@@ -67,15 +77,16 @@ def verify_previous_registry(token):
 
 def verify_held_registry(token):
     accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
-    def get(ref):
+    def get(ref,expected):
         req=urllib.request.Request(f'https://ghcr.io/v2/{REPO}/manifests/{ref}',headers={'Authorization':'Bearer '+token,'Accept':accept})
         with urllib.request.urlopen(req,timeout=30) as r:
             raw=r.read(2**20)
-            assert r.headers.get('Docker-Content-Digest')==HELD_INDEX and digest(raw)==HELD_INDEX
+            assert r.headers.get('Docker-Content-Digest')==expected and digest(raw)==expected
         verify_index(json.loads(raw))
         return raw
-    assert get(HELD_TAG)==get(HELD_INDEX)
-    print('PASS earlier held candidate unique tag and immutable index unchanged; not reused')
+    for tag,index in ((HELD_TAG,HELD_INDEX),(HELD_UID_TAG,HELD_UID_INDEX)):
+        assert get(tag,index)==get(index,index)
+    print('PASS both earlier held candidate unique tags and immutable indexes unchanged; not reused')
 def sha(raw): return hashlib.sha256(raw).hexdigest()
 def digest(raw): return 'sha256:'+sha(raw)
 def expected_digest(s): return isinstance(s,str) and re.fullmatch(r'sha256:[0-9a-f]{64}',s)
@@ -87,8 +98,8 @@ def verify_index(index):
 def verify_config(x,arch,cfg):
     c=x['Config']
     assert x['Id']==cfg and x['Os']=='linux' and x['Architecture']==arch
-    # Exact accepted P014 Dockerfile uses UID 10001; stock Agent applies its normal runtime policy.
-    assert c['User']=='10001' and c['Entrypoint']==['/app'] and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
+    # Exact restored production UID/GID matches the official archive validator.
+    assert c['User']=='65534:65534' and c['Entrypoint']==['/app'] and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
     assert c.get('Env')==['PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin']
     layers=x['RootFS']['Layers']
     assert layers and all(expected_digest(d) for d in layers)
@@ -116,7 +127,7 @@ def main():
     assert subprocess.check_output(['git','-C',source,'rev-parse','HEAD^{tree}'],text=True).strip()==TREE
     assert os.environ['TP819_P014_SOURCE']==SOURCE and os.environ['TP819_P014_TREE']==TREE
     index_digest=os.environ['DIGEST'];tag=os.environ['CANDIDATE_TAG']
-    assert expected_digest(index_digest) and index_digest not in (PREVIOUS_INDEX,HELD_INDEX)
+    assert expected_digest(index_digest) and index_digest not in (PREVIOUS_INDEX,HELD_INDEX,HELD_UID_INDEX)
     assert tag==f'{REGISTRY}:candidate-1.0.2-{SOURCE}-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
     q=urllib.parse.urlencode({'scope':f'repository:{REPO}:pull','service':'ghcr.io'})
     with urllib.request.urlopen('https://ghcr.io/token?'+q,timeout=20) as r: token=json.load(r)['token']
