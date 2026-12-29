@@ -3,22 +3,22 @@
 import hashlib,json,os,pathlib,re,struct,subprocess,sys,tempfile,urllib.error,urllib.parse,urllib.request
 REPO='thingspanel/thingspanel-connector-energy-data'
 REGISTRY='ghcr.io/'+REPO
-SOURCE='c37b60b0b9eb7b3bfb597d3f1b9f7fe5ed4c1cbf'
-TREE='5128476670ba43144b9b84bad3844cc2e7eb1e75'
+SOURCE='41bff6ee5375166aca9affb04eef306f6d1f6967'
+TREE='20fded7ffd8406d5e9882671fbed65e41fa109bc'
 ARCHES={'amd64':62,'arm64':183}
 PREVIOUS_INDEX='sha256:4a5467b99abac8c6109ad3da276e8bdfa28c7c8afe87981f955c58d0f574dd01'
+# Earlier immutable candidate was built before the contract expiry fix. Never
+# move its unique tag or use it as the corrected 1.0.2 package.
+HELD_INDEX='sha256:c06a0ead191e21af1958a7056401a10b99033c73d4b5b6c4fa2a3871325cd9ce'
+HELD_TAG='candidate-1.0.2-c37b60b0b9eb7b3bfb597d3f1b9f7fe5ed4c1cbf-52430863958-1'
+HELD_AMD64_CHILD='sha256:e892006f4b5b4996f7c0c6e44ed58dfaf7e11ab12e7db57bb94f37aaa416b35b'
+HELD_AMD64_CONFIG='sha256:72e6245798265104c32553b4d6ee43b99365b9cd3d2f98b0d3e9de056c723284'
+HELD_AMD64_APP='93344ded94d479712802982aed564020687a3ff36796deb008fc977bf5eb2902'
 REVIEW_PATHS={
- '.github/workflows/acceptance-v1410.yml',
  '.github/workflows/build-d008-v102-candidate.yml',
- 'README.md',
  'ci/test_verify_d008_v102_candidate.py',
  'ci/v1410/README.md',
- 'ci/v1410/activation_evidence.py',
- 'ci/v1410/install.py',
- 'ci/v1410/run.sh',
  'ci/verify-d008-v102-candidate.py',
- 'provider-configs/v1/tempo/D008-synthetic-example.voucher.json',
- 'provider-configs/v1/tempo/README.md',
 }
 def approved_dispatch(env):
     assert env.get('GITHUB_REPOSITORY')=='ThingsPanel/thingspanel-connector-energy-data'
@@ -26,8 +26,18 @@ def approved_dispatch(env):
     revision=env.get('GITHUB_SHA','')
     assert re.fullmatch(r'[0-9a-f]{40}',revision) and env.get('APPROVED_REVISION')==revision
     return revision
+def reject_held_package_inputs(env):
+    ref=env.get('TP819_CANDIDATE_REF','')
+    config=env.get('TP819_CANDIDATE_CONFIG','')
+    app=env.get('TP819_CANDIDATE_APP_SHA256','')
+    if ref or config or app:
+        assert ref not in {REGISTRY+'@'+x for x in (HELD_INDEX,HELD_AMD64_CHILD,PREVIOUS_INDEX)}
+        assert config not in (HELD_AMD64_CONFIG,'sha256:64fab3c7e45f28669f549ea968347483160cda212a8dd0f220b9871e3cf701c8')
+        assert app!=HELD_AMD64_APP
+
 def review_guard(path,env):
     approved=approved_dispatch(env)
+    reject_held_package_inputs(env)
     def git(*args):return subprocess.check_output(['git','-C',str(path),*args])
     assert git('rev-parse','HEAD').decode().strip()==approved
     assert not git('status','--porcelain','--untracked-files=all')
@@ -35,7 +45,7 @@ def review_guard(path,env):
     subprocess.run(['git','-C',str(path),'merge-base','--is-ancestor',SOURCE,approved],check=True)
     changed=set(git('diff','--name-only','-z',SOURCE,approved).decode().rstrip('\0').split('\0'))
     assert changed==REVIEW_PATHS
-    print('PASS approved main dispatch, exact reviewed checkout and only eleven allowed nonproduction paths')
+    print('PASS approved main dispatch, exact reviewed checkout and only four allowed nonproduction paths')
 
 def verify_previous_registry(token):
     accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
@@ -55,6 +65,17 @@ def verify_previous_registry(token):
         raise RuntimeError('unexpected existing 1.0.1 literal tag; review required')
     print('PASS previous approved 1.0.1 immutable index unchanged; literal 1.0.1 tag remains absent')
 
+def verify_held_registry(token):
+    accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
+    def get(ref):
+        req=urllib.request.Request(f'https://ghcr.io/v2/{REPO}/manifests/{ref}',headers={'Authorization':'Bearer '+token,'Accept':accept})
+        with urllib.request.urlopen(req,timeout=30) as r:
+            raw=r.read(2**20)
+            assert r.headers.get('Docker-Content-Digest')==HELD_INDEX and digest(raw)==HELD_INDEX
+        verify_index(json.loads(raw))
+        return raw
+    assert get(HELD_TAG)==get(HELD_INDEX)
+    print('PASS earlier held candidate unique tag and immutable index unchanged; not reused')
 def sha(raw): return hashlib.sha256(raw).hexdigest()
 def digest(raw): return 'sha256:'+sha(raw)
 def expected_digest(s): return isinstance(s,str) and re.fullmatch(r'sha256:[0-9a-f]{64}',s)
@@ -95,11 +116,12 @@ def main():
     assert subprocess.check_output(['git','-C',source,'rev-parse','HEAD^{tree}'],text=True).strip()==TREE
     assert os.environ['TP819_P014_SOURCE']==SOURCE and os.environ['TP819_P014_TREE']==TREE
     index_digest=os.environ['DIGEST'];tag=os.environ['CANDIDATE_TAG']
-    assert expected_digest(index_digest)
+    assert expected_digest(index_digest) and index_digest not in (PREVIOUS_INDEX,HELD_INDEX)
     assert tag==f'{REGISTRY}:candidate-1.0.2-{SOURCE}-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
     q=urllib.parse.urlencode({'scope':f'repository:{REPO}:pull','service':'ghcr.io'})
     with urllib.request.urlopen('https://ghcr.io/token?'+q,timeout=20) as r: token=json.load(r)['token']
     verify_previous_registry(token)
+    verify_held_registry(token)
     accept=', '.join(('application/vnd.oci.image.index.v1+json','application/vnd.docker.distribution.manifest.list.v2+json','application/vnd.oci.image.manifest.v1+json','application/vnd.docker.distribution.manifest.v2+json'))
     def manifest(ref,expected):
         req=urllib.request.Request(f'https://ghcr.io/v2/{REPO}/manifests/{ref}',headers={'Authorization':'Bearer '+token,'Accept':accept})
@@ -143,5 +165,6 @@ if __name__=='__main__':
         q=urllib.parse.urlencode({'scope':f'repository:{REPO}:pull','service':'ghcr.io'})
         with urllib.request.urlopen('https://ghcr.io/token?'+q,timeout=20) as r:token=json.load(r)['token']
         verify_previous_registry(token)
+        verify_held_registry(token)
     elif len(sys.argv)==1:main()
     else:raise SystemExit('invalid verification mode')
