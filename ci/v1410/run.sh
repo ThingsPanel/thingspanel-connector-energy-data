@@ -165,7 +165,7 @@ if [[ -n "${TP819_CANDIDATE_REF:-}" || -n "${TP819_CANDIDATE_CONFIG:-}" || -n "$
   STAGE=verify-exact-package
   [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Id}}')" == "$TP819_CANDIDATE_CONFIG" ]]
   [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
-  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Config.User}}')" == 10001 ]]
+  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Config.User}}')" == 65534:65534 ]]
   docker tag "$TP819_CANDIDATE_REF" "$TP819_PROJECT-p014:base"
   note "PASS exact immutable P014 packaged candidate $TP819_CANDIDATE_REF config $TP819_CANDIDATE_CONFIG (test-only CA derivative follows)"
 else
@@ -192,7 +192,7 @@ FROM $TP819_PROJECT-p014:base
 USER 0
 COPY ca.crt /tmp/lab-ca.crt
 RUN cat /tmp/lab-ca.crt >> /etc/ssl/certs/ca-certificates.crt && rm /tmp/lab-ca.crt
-USER 10001
+USER 65534:65534
 DOCKERFILE
 step build-local-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:local" "$BASE/private/lab-image"
 STAGE=verify-test-ca-app-identity
@@ -209,7 +209,7 @@ IMAGE=$(docker image inspect "$TP819_PROJECT-p014:local" --format '{{.Id}}')
 python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
 import json,subprocess,sys
 x=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]; assert x['Os']=='linux' and x['Architecture']=='amd64'
-c=x['Config']; assert c['User']=='10001' and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
+c=x['Config']; assert c['User']=='65534:65534' and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
 PY
 note "PASS local image $IMAGE linux/amd64; no labels/volumes/onbuild"
 # Signed operator catalog with a unique key for this disposable runner only.
