@@ -31,6 +31,7 @@ type queryWindow struct {
 	EndOffsetDays   int    `json:"end_offset_days"`
 }
 type energyConfig struct {
+	BrightSkyForecast    bool            `json:"brightsky_forecast,omitempty"`
 	TempoContract        *tempoContract  `json:"tempo_contract,omitempty"`
 	LockAuth             bool            `json:"lock_auth,omitempty"`
 	SourceID             string          `json:"source_id"`
@@ -258,6 +259,11 @@ func (c *energyConfig) validate() error {
 		}
 		if u.Query().Has("start") || u.Query().Has("end") {
 			return errors.New("dynamic query window conflicts with static query")
+		}
+	}
+	if c.BrightSkyForecast {
+		if e := validateBrightSky(c, u); e != nil {
+			return e
 		}
 	}
 	if len(c.RootGuards) > 16 || len(c.RecordGuards) > 16 {
