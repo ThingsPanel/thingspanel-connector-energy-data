@@ -73,7 +73,7 @@ func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
 	return sdk.FormConfig{
 		Schema: map[string]any{
 			"type": "object", "title": "能源时序数据（只读）", "properties": map[string]any{
-				"energy_config":    map[string]any{"title": "能源数据源 JSON 配置", "type": "string", "description": "粘贴能源数据源 energy_config JSON；D008 API配置使用 source_id + tempo_contract 六费率选择器（无默认价，auth_type=none；旧版界面认证字段冲突待修复）；不要填入实际密钥。"},
+				"energy_config":    map[string]any{"title": "能源数据源 JSON 配置", "type": "string", "description": "粘贴能源数据源 energy_config JSON；D008 API配置使用 source_id + tempo_contract 六费率选择器（无默认价，auth_type=none；旧版界面认证字段冲突待修复）；D012/D014 可粘贴 {\"profile\":\"D014/DE-LU\"} 等内置配置选择器，可选 interval_seconds 和 min_request_gap_seconds 只能降低请求频率，timeout_seconds 范围 1–30；不要填入实际密钥。"},
 				"auth_type":        map[string]any{"title": "认证方式（可选覆盖模板）", "type": "string", "enum": []string{"none", "basic", "bearer", "header"}},
 				"auth_username":    map[string]any{"title": "认证用户名", "type": "string"},
 				"auth_password":    map[string]any{"title": "Basic 密码", "type": "string", "inputType": "password"},
