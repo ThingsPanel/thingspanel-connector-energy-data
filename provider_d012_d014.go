@@ -200,6 +200,39 @@ func validateReviewedConfig(c energyConfig) error {
 	return nil
 }
 
+// This quota behavior applies only to the actual approved public D014 endpoint.
+func reviewedD014Rate(c energyConfig) bool {
+	u, err := url.Parse(c.Endpoint)
+	return err == nil && c.ProviderID == "energy-charts" && strings.EqualFold(u.Hostname(), "api.energy-charts.info") && u.Path == "/price" && c.RateGroup == "energy-charts"
+}
+
+// A missing/malformed Retry-After must not encourage other regions to retry
+// the reduced quota at the original rate. Raise the shared gap monotonically
+// after each such 429, at least 120s, capped at 24h. Restart loses in-process
+// state; operator-side shared egress quota controls remain required.
+func reviewedD014FallbackRate(c energyConfig, now time.Time) time.Duration {
+	processLimiter.mu.Lock()
+	defer processLimiter.mu.Unlock()
+	rec := processLimiter.groups[c.RateGroup]
+	gap := time.Duration(c.MinRequestGapSeconds) * time.Second
+	if rec.gap > gap {
+		gap = rec.gap
+	}
+	gap *= 2
+	if gap < 120*time.Second {
+		gap = 120 * time.Second
+	}
+	if gap > 24*time.Hour {
+		gap = 24 * time.Hour
+	}
+	rec.gap = gap
+	if until := now.Add(gap); until.After(rec.next) {
+		rec.next = until
+	}
+	processLimiter.groups[c.RateGroup] = rec
+	return rec.next.Sub(now)
+}
+
 var energinetUTCShape = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$`)
 
 const smardLicenseV1 = "CC BY 4.0 (creativecommons.org/licenses/by/4.0) from Bundesnetzagentur | SMARD.de"

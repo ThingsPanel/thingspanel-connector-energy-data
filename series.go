@@ -194,7 +194,11 @@ func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now t
 	if e != nil {
 		var pe *pollError
 		if errors.As(e, &pe) {
-			extendRate(c, time.Now(), pe.retryAfter)
+			if reviewedD014Rate(c) && pe.reason == "HTTP status 429" && pe.retryAfter <= 0 {
+				pe.retryAfter = reviewedD014FallbackRate(c, time.Now())
+			} else {
+				extendRate(c, time.Now(), pe.retryAfter)
+			}
 		}
 		return nil, e
 	}
