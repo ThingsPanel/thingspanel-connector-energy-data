@@ -1,0 +1,35 @@
+{
+  "energy_config": {
+    "provider_id": "neso",
+    "source_id": "neso-postcode-RG41",
+    "endpoint": "https://api.carbonintensity.org.uk/regional/intensity/__from_utc__/fw48h/postcode/RG41",
+    "region": "GB-postcode-RG41",
+    "auth": {
+      "type": "none"
+    },
+    "lock_auth": true,
+    "interval_seconds": 600,
+    "timezone": "UTC",
+    "market_timezone": "Europe/London",
+    "metric": "carbon_intensity",
+    "series_type": "forecast",
+    "input_unit": "gCO2/kWh",
+    "timestamp_mode": "iso_minute",
+    "attribution": "National Energy System Operator Carbon Intensity API",
+    "data_license": "CC BY 4.0 + API terms; no resale/endorsement",
+    "data_source_url": "https://carbonintensity.org.uk/",
+    "records_path": "/data/data",
+    "start_path": "/from",
+    "end_path": "/to",
+    "value_path": "/intensity/forecast",
+    "root_guards": [
+      {
+        "path": "/data/postcode",
+        "equals": "RG41"
+      }
+    ],
+    "rolling_from_utc": true,
+    "rate_group": "neso",
+    "min_request_gap_seconds": 60
+  }
+}
