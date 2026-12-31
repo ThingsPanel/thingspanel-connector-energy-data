@@ -169,7 +169,10 @@ func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
 	start, end := midnight.AddDate(0, 0, c.QueryWindow.StartOffsetDays), midnight.AddDate(0, 0, c.QueryWindow.EndOffsetDays)
 	q := u.Query()
-	if c.QueryWindow.Mode == "local_date" {
+	if c.BrightSkyForecast {
+		q.Set("date", start.Format("2006-01-02"))
+		q.Set("last_date", end.Format("2006-01-02"))
+	} else if c.QueryWindow.Mode == "local_date" {
 		q.Set("start", start.Format("2006-01-02"))
 		q.Set("end", end.Format("2006-01-02"))
 	} else {
@@ -194,7 +197,11 @@ func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now t
 	if e != nil {
 		var pe *pollError
 		if errors.As(e, &pe) {
-			extendRate(c, time.Now(), pe.retryAfter)
+			if reviewedD014Rate(c) && pe.reason == "HTTP status 429" && pe.retryAfter <= 0 {
+				pe.retryAfter = reviewedD014FallbackRate(c, time.Now())
+			} else {
+				extendRate(c, time.Now(), pe.retryAfter)
+			}
 		}
 		return nil, e
 	}
@@ -275,8 +282,18 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 			}
 		}
 	}
+	if c.BrightSkyForecast {
+		var err error
+		items, err = brightSkyForecastItems(c, doc, items, now)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if len(items) == 0 || len(items) > maxIntervals {
 		return nil, errors.New("series must contain 1..512 interval records")
+	}
+	if e := reviewedResponse(c, doc, items); e != nil {
+		return nil, e
 	}
 	loc, e := time.LoadLocation(c.Timezone)
 	if e != nil {
@@ -314,6 +331,9 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 		}
 		if !from.Before(to) || to.Sub(from) > 7*24*time.Hour {
 			return nil, fmt.Errorf("interval %d invalid duration", i)
+		}
+		if e := reviewedPeriod(c, from, to, now); e != nil {
+			return nil, e
 		}
 		if c.SeriesType == "actual" && from.After(now) {
 			return nil, fmt.Errorf("interval %d future actual record", i)
@@ -371,6 +391,9 @@ func (d *seriesData) sample(c energyConfig, now time.Time) (sample, string) {
 	if c.Attribution != "" {
 		v["attribution"] = c.Attribution
 		v["data_changes"] = "Source periods normalized to UTC; values converted to canonical units; no interpolation"
+		if c.BrightSkyForecast {
+			v["data_changes"] = "Forecast sources only; ended/null records omitted; source times normalized to UTC; no interpolation"
+		}
 		if c.TempoContract != nil {
 			v["data_changes"] = "Third-party reported calendar colors; user TTC rates; Europe/Paris 06/22 split to UTC; oldest included fetch start (not issue time); missing colors omitted; no interpolation or billing claim"
 		}

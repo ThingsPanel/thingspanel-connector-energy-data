@@ -31,6 +31,7 @@ type queryWindow struct {
 	EndOffsetDays   int    `json:"end_offset_days"`
 }
 type energyConfig struct {
+	BrightSkyForecast    bool            `json:"brightsky_forecast,omitempty"`
 	TempoContract        *tempoContract  `json:"tempo_contract,omitempty"`
 	LockAuth             bool            `json:"lock_auth,omitempty"`
 	SourceID             string          `json:"source_id"`
@@ -94,11 +95,25 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 	if tempoErr != nil {
 		return c, tempoErr
 	}
+	profile, compact, compactErr := compactReviewedProfile(b)
+	if compactErr != nil {
+		return c, compactErr
+	}
 	if selected {
 		if e := validateTempoEnvelope(voucher); e != nil {
 			return c, e
 		}
 		c = tempo
+	} else if compact {
+		if e := validateCompactEnvelope(voucher); e != nil {
+			return c, e
+		}
+		var e error
+		c, e = reviewedProfile(profile.ID)
+		if e != nil {
+			return c, e
+		}
+		profile.apply(&c)
 	} else {
 		d := json.NewDecoder(strings.NewReader(string(b)))
 		d.DisallowUnknownFields()
@@ -132,6 +147,9 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 		c.Auth.HeaderName = x
 	}
 	if e := c.validate(); e != nil {
+		return c, e
+	}
+	if e := validateReviewedConfig(c); e != nil {
 		return c, e
 	}
 	return c, nil
@@ -258,6 +276,11 @@ func (c *energyConfig) validate() error {
 		}
 		if u.Query().Has("start") || u.Query().Has("end") {
 			return errors.New("dynamic query window conflicts with static query")
+		}
+	}
+	if c.BrightSkyForecast {
+		if e := validateBrightSky(c, u); e != nil {
+			return e
 		}
 	}
 	if len(c.RootGuards) > 16 || len(c.RecordGuards) > 16 {
