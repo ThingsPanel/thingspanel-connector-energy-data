@@ -194,7 +194,11 @@ func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now t
 	if e != nil {
 		var pe *pollError
 		if errors.As(e, &pe) {
-			extendRate(c, time.Now(), pe.retryAfter)
+			if reviewedD014Rate(c) && pe.reason == "HTTP status 429" && pe.retryAfter <= 0 {
+				pe.retryAfter = reviewedD014FallbackRate(c, time.Now())
+			} else {
+				extendRate(c, time.Now(), pe.retryAfter)
+			}
 		}
 		return nil, e
 	}
@@ -278,6 +282,9 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 	if len(items) == 0 || len(items) > maxIntervals {
 		return nil, errors.New("series must contain 1..512 interval records")
 	}
+	if e := reviewedResponse(c, doc, items); e != nil {
+		return nil, e
+	}
 	loc, e := time.LoadLocation(c.Timezone)
 	if e != nil {
 		return nil, errors.New("invalid timezone")
@@ -314,6 +321,9 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 		}
 		if !from.Before(to) || to.Sub(from) > 7*24*time.Hour {
 			return nil, fmt.Errorf("interval %d invalid duration", i)
+		}
+		if e := reviewedPeriod(c, from, to, now); e != nil {
+			return nil, e
 		}
 		if c.SeriesType == "actual" && from.After(now) {
 			return nil, fmt.Errorf("interval %d future actual record", i)

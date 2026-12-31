@@ -94,11 +94,25 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 	if tempoErr != nil {
 		return c, tempoErr
 	}
+	profile, compact, compactErr := compactReviewedProfile(b)
+	if compactErr != nil {
+		return c, compactErr
+	}
 	if selected {
 		if e := validateTempoEnvelope(voucher); e != nil {
 			return c, e
 		}
 		c = tempo
+	} else if compact {
+		if e := validateCompactEnvelope(voucher); e != nil {
+			return c, e
+		}
+		var e error
+		c, e = reviewedProfile(profile.ID)
+		if e != nil {
+			return c, e
+		}
+		profile.apply(&c)
 	} else {
 		d := json.NewDecoder(strings.NewReader(string(b)))
 		d.DisallowUnknownFields()
@@ -132,6 +146,9 @@ func parseConfig(voucher map[string]any) (energyConfig, error) {
 		c.Auth.HeaderName = x
 	}
 	if e := c.validate(); e != nil {
+		return c, e
+	}
+	if e := validateReviewedConfig(c); e != nil {
 		return c, e
 	}
 	return c, nil
