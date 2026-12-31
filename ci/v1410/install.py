@@ -5,7 +5,7 @@ catalog=api('GET','/api/v1/plugin/catalog',admin)
 entries=[c for c in catalog if c.get('id')=='energy-data']
 assert len(entries)==1,'signed P014 catalog entry absent'
 entry=entries[0]
-expected='1.0.2' if os.environ.get('TP819_CANDIDATE_REF') else '1.0.0'
+expected='1.0.0' if os.environ.get('TP819_D024_RUNTIME') else ('1.0.2' if os.environ.get('TP819_CANDIDATE_REF') else '1.0.0')
 assert entry.get('version')==expected
 print('Verified P014 listed from signed Agent catalog', {'id':entry.get('id'),'version':entry.get('version'),'service_identifier':entry.get('service_identifier')})
 previous=entry.get('installation')
