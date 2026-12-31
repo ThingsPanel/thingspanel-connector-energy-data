@@ -2,7 +2,7 @@
 import json
 import unittest
 from urllib.parse import urlsplit, parse_qs
-from fixture import KINDS, original_config, voucher_for, number_for
+from fixture import KINDS, original_config, voucher_for, number_for, access_request
 
 class D012Fixture(unittest.TestCase):
     def test_contract_parity(self):
@@ -28,5 +28,19 @@ class D012Fixture(unittest.TestCase):
             self.assertEqual(candidate['record_guards'],[{'path':'/PriceArea','equals':kind[-3:].upper()}])
             ids.add(number_for(kind))
         self.assertEqual(len(ids),2)
+
+    def test_operation_key_matches_exact_stock_api(self):
+        keys=set()
+        for kind in KINDS:
+            body,headers=access_request(kind,'lab-service-id')
+            key=body['operation_key']
+            self.assertEqual(headers,{'Idempotency-Key':key})
+            self.assertRegex(key,r'^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$')
+            self.assertEqual(body['voucher'],voucher_for(kind))
+            self.assertIsInstance(body['voucher'],str)
+            self.assertLessEqual(len(body['voucher'].encode()),999)
+            self.assertEqual(body['service_plugin_id'],'lab-service-id')
+            keys.add(key)
+        self.assertEqual(len(keys),2)
 
 if __name__=='__main__': unittest.main()

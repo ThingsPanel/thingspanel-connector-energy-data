@@ -2,27 +2,40 @@
 """Create two isolated virtual forecasts through real tenant discovery and bind API."""
 from lab_api import *
 import subprocess
-from fixture import KINDS, voucher_for, number_for, model_fields, phase_write
+from fixture import KINDS, access_request, number_for, model_fields, phase_write
 
 admin,tenant=init()
+print("PASS D012 tenant auth",flush=True)
 catalog=api('GET','/api/v1/plugin/catalog',admin)
 entry=next(e for e in catalog if e['id']=='energy-data')
 assert entry['installation']['state']=='enabled' and entry['installation']['health']=='ok'
+print('PASS D012 enabled catalog',flush=True)
 plugin=api('GET','/api/v1/service/plugin/info',tenant,query={'service_identifier':'energy-data'})
 assert isinstance(plugin,dict) and plugin.get('id')
 plugin_id=plugin['id']
+print('PASS D012 service plugin',flush=True)
 form=api('GET','/api/v1/service/access/voucher/form',tenant,query={'service_plugin_id':plugin_id})
 assert 'energy_config' in json.dumps(form) and 'auth_token' in json.dumps(form)
+print('PASS D012 voucher form',flush=True)
 anchor=(int(time.time())//300)*300
 phase_write('baseline',anchor)
+print('PASS D012 fixture state',flush=True)
 state={'anchor':anchor,'profiles':{}}
 for i,kind in enumerate(KINDS):
-    voucher=voucher_for(kind)
+    body,headers=access_request(kind,plugin_id)
+    voucher=body['voucher']
     expected=number_for(kind)
-    name='TP819-P014-CI-'+kind
-    access=api('POST','/api/v1/service/access',tenant,{'name':name,'service_plugin_id':plugin_id,'voucher':voucher,'operation_key':'tp819-d012-'+kind},
-               headers={'Idempotency-Key':'tp819-p014-'+kind+'-access'})
+    name=body['name']
+    assert body['operation_key']==headers['Idempotency-Key'] and len(voucher.encode())<=999
+    print('PASS',kind,'access request preflight',flush=True)
+    try:
+        access=api('POST','/api/v1/service/access',tenant,body,headers=headers)
+    except (RuntimeError, TimeoutError, urllib.error.URLError):
+        # The fixed category is safe to export; do not re-submit on uncertainty.
+        print('FAIL',kind,'access create API',flush=True)
+        raise
     assert isinstance(access,dict) and access.get('id')
+    assert access.get('operation_key')==body['operation_key']
     print('PASS',kind,'access create',flush=True)
     discovered=api('GET','/api/v1/service/access/device/list',tenant,query={'voucher':voucher,'page':1,'page_size':10})
     rows=discovered.get('list',[])

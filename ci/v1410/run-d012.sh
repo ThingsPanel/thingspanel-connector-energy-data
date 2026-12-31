@@ -260,7 +260,7 @@ set +e
 python3 "$CI/d012/bind.py" > "$BASE/private/$STAGE.log" 2>&1
 rc=$?
 set -e
-grep -E '^PASS energinet-(dk1|dk2) (access create|external identity discovery|native model config create|real discovery and bind API|scope refresh)$' "$BASE/private/$STAGE.log" >> "$E" || true
+grep -E '^PASS D012 (tenant auth|enabled catalog|service plugin|voucher form|fixture state)$|^PASS energinet-(dk1|dk2) (access request preflight|access create|external identity discovery|native model config create|real discovery and bind API|scope refresh)$|^FAIL energinet-(dk1|dk2) access create API$' "$BASE/private/$STAGE.log" >> "$E" || true
 if ((rc)); then exit "$rc"; fi
 note "PASS $STAGE"
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"

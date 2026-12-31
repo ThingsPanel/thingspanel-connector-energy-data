@@ -23,6 +23,16 @@ def voucher_for(kind):
     packed=json.dumps({'energy_config':json.dumps(c,separators=(',',':'))},separators=(',',':'))
     assert len(packed.encode())<=999
     return packed
+def access_request(kind, plugin_id):
+    # Stock CE v1.4.9 requires the body and header keys to match exactly.
+    # One stable key source; never generate a new key for an uncertain result.
+    assert kind in KINDS and plugin_id
+    operation_key='tp819-d012-'+kind+'-access'
+    return ({'name':'TP819-P014-CI-'+kind,
+             'service_plugin_id':plugin_id,
+             'voucher':voucher_for(kind),
+             'operation_key':operation_key},
+            {'Idempotency-Key':operation_key})
 def number_for(kind):
     s=original_config(kind)['provider_id']+'\0ci-'+kind+f'\0{IP}:18443\0/api/{kind}'
     return 'energy-'+hashlib.sha256(s.encode()).hexdigest()[:24]
