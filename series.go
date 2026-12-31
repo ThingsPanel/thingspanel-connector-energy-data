@@ -169,7 +169,10 @@ func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
 	start, end := midnight.AddDate(0, 0, c.QueryWindow.StartOffsetDays), midnight.AddDate(0, 0, c.QueryWindow.EndOffsetDays)
 	q := u.Query()
-	if c.QueryWindow.Mode == "local_date" {
+	if c.BrightSkyForecast {
+		q.Set("date", start.Format("2006-01-02"))
+		q.Set("last_date", end.Format("2006-01-02"))
+	} else if c.QueryWindow.Mode == "local_date" {
 		q.Set("start", start.Format("2006-01-02"))
 		q.Set("end", end.Format("2006-01-02"))
 	} else {
@@ -279,6 +282,13 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 			}
 		}
 	}
+	if c.BrightSkyForecast {
+		var err error
+		items, err = brightSkyForecastItems(c, doc, items, now)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if len(items) == 0 || len(items) > maxIntervals {
 		return nil, errors.New("series must contain 1..512 interval records")
 	}
@@ -381,6 +391,9 @@ func (d *seriesData) sample(c energyConfig, now time.Time) (sample, string) {
 	if c.Attribution != "" {
 		v["attribution"] = c.Attribution
 		v["data_changes"] = "Source periods normalized to UTC; values converted to canonical units; no interpolation"
+		if c.BrightSkyForecast {
+			v["data_changes"] = "Forecast sources only; ended/null records omitted; source times normalized to UTC; no interpolation"
+		}
 		if c.TempoContract != nil {
 			v["data_changes"] = "Third-party reported calendar colors; user TTC rates; Europe/Paris 06/22 split to UTC; oldest included fetch start (not issue time); missing colors omitted; no interpolation or billing claim"
 		}
