@@ -29,6 +29,8 @@ type queryWindow struct {
 	Mode            string `json:"mode"`
 	StartOffsetDays int    `json:"start_offset_days"`
 	EndOffsetDays   int    `json:"end_offset_days"`
+	StartParam      string `json:"start_param,omitempty"`
+	EndParam        string `json:"end_param,omitempty"`
 }
 type energyConfig struct {
 	BrightSkyForecast    bool            `json:"brightsky_forecast,omitempty"`
@@ -259,6 +261,10 @@ func (c *energyConfig) validate() error {
 	}
 	switch c.RecordMode {
 	case "array", "object":
+	case "timestamp_map":
+		if c.ProviderID != "forecast-solar" {
+			return errors.New("timestamp_map is restricted to the reviewed Forecast.Solar end-key contract")
+		}
 	case "parallel_arrays":
 		if c.RecordsPath != "" || c.EndPath != "" || c.UnitPath != "" || len(c.RecordGuards) > 0 {
 			return errors.New("parallel_arrays require root start/value arrays, explicit duration and root unit guard")
@@ -268,13 +274,13 @@ func (c *energyConfig) validate() error {
 	}
 	if c.QueryWindow != nil {
 		w := c.QueryWindow
-		if w.Mode != "local_date" && w.Mode != "unix_ms" {
+		if w.Mode != "local_date" && w.Mode != "unix_ms" && !(c.ProviderID == "octopus" && w.Mode == "rfc3339" && w.StartParam == "period_from" && w.EndParam == "period_to") {
 			return errors.New("unsupported query window")
 		}
 		if w.StartOffsetDays < -7 || w.EndOffsetDays > 7 || w.StartOffsetDays >= w.EndOffsetDays || w.EndOffsetDays-w.StartOffsetDays > 7 {
 			return errors.New("invalid day window")
 		}
-		if u.Query().Has("start") || u.Query().Has("end") {
+		if (w.Mode != "rfc3339" && (w.StartParam != "" || w.EndParam != "")) || u.Query().Has("start") || u.Query().Has("end") || (w.Mode == "rfc3339" && (u.Query().Has("period_from") || u.Query().Has("period_to"))) {
 			return errors.New("dynamic query window conflicts with static query")
 		}
 	}
@@ -297,6 +303,10 @@ func (c *energyConfig) validate() error {
 			}
 			switch value.(type) {
 			case string, bool, float64:
+			case nil:
+				if c.ProviderID != "octopus" || (g.Path != "/next" && g.Path != "/payment_method") {
+					return errors.New("null guard restricted to reviewed Octopus rate profile")
+				}
 			default:
 				return errors.New("guard equality must compare scalar string/boolean/number")
 			}
@@ -314,6 +324,9 @@ func (c *energyConfig) validate() error {
 	case "actual", "forecast", "scheduled":
 	default:
 		return errors.New("series_type must be actual, forecast or scheduled")
+	}
+	if c.InputUnit == "GBp/kWh" && c.ProviderID != "octopus" {
+		return errors.New("GBp conversion restricted to reviewed Octopus profile")
 	}
 	if _, _, _, e := unitConversion(c.Metric, c.InputUnit); e != nil {
 		return e
@@ -338,12 +351,20 @@ func (c *energyConfig) validate() error {
 			return errors.New("invalid JSON pointer")
 		}
 	}
+	if c.ProviderID == "forecast-solar" {
+		if e := validateForecastSolar(*c, u); e != nil {
+			return e
+		}
+	}
 	return nil
 }
 func unitConversion(metric, input string) (unit string, scale, offset float64, err error) {
 	fail := errors.New("unsupported or mismatched metric/unit; no implicit currency or CO2 basis conversion")
 	switch metric {
 	case "price":
+		if input == "GBp/kWh" {
+			return "GBP/kWh", .01, 0, nil
+		}
 		m := currencyUnit.FindStringSubmatch(input)
 		if m == nil {
 			return "", 0, 0, fail

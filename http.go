@@ -176,8 +176,8 @@ func fetch(ctx context.Context, client *http.Client, c energyConfig, u *url.URL,
 				e.retryAfter = time.Duration(n) * time.Second
 			} else if t, err := http.ParseTime(retry); err == nil && t.After(now) {
 				e.retryAfter = t.Sub(now)
-			} else if c.TempoContract != nil || reviewedD014Rate(c) {
-				// Reviewed D008 and D014 must honor explicit longer delta-seconds values.
+			} else if c.TempoContract != nil || reviewedD014Rate(c) || (c.ProviderID == "forecast-solar" && c.RecordMode == "timestamp_map") {
+				// Reviewed D008, D014 and D025 must honor explicit longer delta-seconds values.
 				// Saturate only beyond Go's representable duration, not to 24h.
 				digits := retry != "" && strings.IndexFunc(retry, func(r rune) bool { return r < '0' || r > '9' }) == -1
 				if digits {
@@ -202,7 +202,7 @@ func fetch(ctx context.Context, client *http.Client, c energyConfig, u *url.URL,
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.UseNumber()
 	var doc any
-	if c.TempoContract != nil {
+	if c.TempoContract != nil || c.ProviderID == "octopus" || (c.ProviderID == "forecast-solar" && c.RecordMode == "timestamp_map") {
 		doc, err = decodeTempoUniqueJSON(dec, 0)
 	} else {
 		err = dec.Decode(&doc)

@@ -172,6 +172,9 @@ func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
 	if c.BrightSkyForecast {
 		q.Set("date", start.Format("2006-01-02"))
 		q.Set("last_date", end.Format("2006-01-02"))
+	} else if c.QueryWindow.Mode == "rfc3339" {
+		q.Set("period_from", start.UTC().Format(time.RFC3339))
+		q.Set("period_to", end.UTC().Format(time.RFC3339))
 	} else if c.QueryWindow.Mode == "local_date" {
 		q.Set("start", start.Format("2006-01-02"))
 		q.Set("end", end.Format("2006-01-02"))
@@ -199,6 +202,10 @@ func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now t
 		if errors.As(e, &pe) {
 			if reviewedD014Rate(c) && pe.reason == "HTTP status 429" && pe.retryAfter <= 0 {
 				pe.retryAfter = reviewedD014FallbackRate(c, time.Now())
+			} else if c.ProviderID == "forecast-solar" && c.RecordMode == "timestamp_map" && pe.reason == "HTTP status 429" && pe.retryAfter <= 0 {
+				// Public quota is rolling per hour. Unknown remaining budget: hold the entire shared group for one hour.
+				pe.retryAfter = time.Hour
+				extendRate(c, time.Now(), pe.retryAfter)
 			} else {
 				extendRate(c, time.Now(), pe.retryAfter)
 			}
@@ -210,7 +217,7 @@ func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now t
 func checkGuards(doc any, guards []responseGuard) error {
 	for _, g := range guards {
 		v, ok := lookup(doc, g.Path)
-		if !ok || v == nil {
+		if !ok || (v == nil && strings.TrimSpace(string(g.Equals)) != "null") {
 			return errors.New("response guard missing")
 		}
 		if g.Contains != "" {
@@ -241,6 +248,9 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 	}
 	if e := checkGuards(doc, c.RootGuards); e != nil {
 		return nil, e
+	}
+	if c.RecordMode == "timestamp_map" {
+		return normalizeForecastSolar(c, doc, now)
 	}
 	var items []any
 	startPath, valuePath := c.StartPath, c.ValuePath
@@ -391,6 +401,9 @@ func (d *seriesData) sample(c energyConfig, now time.Time) (sample, string) {
 	if c.Attribution != "" {
 		v["attribution"] = c.Attribution
 		v["data_changes"] = "Source periods normalized to UTC; values converted to canonical units; no interpolation"
+		if c.ProviderID == "forecast-solar" && c.RecordMode == "timestamp_map" {
+			v["data_changes"] = "Source UTC end-keyed period-average watts; only adjacent one-hour periods retained; first endpoint and uncertain gaps omitted; no interpolation"
+		}
 		if c.BrightSkyForecast {
 			v["data_changes"] = "Forecast sources only; ended/null records omitted; source times normalized to UTC; no interpolation"
 		}
