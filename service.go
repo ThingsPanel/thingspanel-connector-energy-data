@@ -32,13 +32,15 @@ type pollState struct {
 	fingridEnd time.Time
 }
 type binding struct {
-	config     energyConfig
-	raw        map[string]any
-	token      string
-	remoteID   string
-	generation uint64
-	lastSeq    uint64
-	fingridEnd time.Time
+	config            energyConfig
+	raw               map[string]any
+	token             string
+	remoteID          string
+	generation        uint64
+	lastSeq           uint64
+	fingridEnd        time.Time
+	fingridRetryAt    time.Time
+	fingridRetryCount int
 	// Tempo retries only when a connection failed before any MQTT send.
 	tempoRetryAt    time.Time
 	tempoRetryCount int
@@ -508,6 +510,13 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 		h.mu.Lock()
 		b := h.bound[entry.id]
 		if b != nil && b.generation == entry.generation {
+			if j.cfg.ProviderID == fingridProvider {
+				if ctx.Err() == nil {
+					h.publishFingridLocked(entry.id, b, s, payload, online, seq, time.Now())
+				}
+				h.mu.Unlock()
+				continue
+			}
 			now := time.Now()
 			freshTempoCurrent := j.cfg.TempoContract != nil && online &&
 				tempoRetryFresh(s, now)
@@ -524,15 +533,6 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 				// Preserve the existing once-per-sequence behavior for all other
 				// providers, successes, and uncertain MQTT sends.
 				b.lastSeq = seq
-				if j.cfg.ProviderID == fingridProvider && online {
-					if !s.Observed.After(b.fingridEnd) {
-						h.mu.Unlock()
-						continue
-					}
-					// Same policy as existing once-per-sequence MQTT sends:
-					// never replay a possibly delivered interval.
-					b.fingridEnd = s.Observed
-				}
 				b.tempoRetryAt = time.Time{}
 				if err := h.publishLocked(entry.id, b, payload, online); err != nil {
 					if freshTempoCurrent && errors.Is(err, errMQTTBeforeSend) && b.tempoRetryCount < len(tempoConnectRetryDelays) {

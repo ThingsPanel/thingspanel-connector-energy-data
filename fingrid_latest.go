@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"reflect"
 	"strings"
@@ -86,4 +87,60 @@ func effectiveRateGroup(c energyConfig) string {
 	}
 	digest := sha256.Sum256([]byte("fingrid-rate-v1\x00" + c.Auth.Token))
 	return c.RateGroup + ":" + hex.EncodeToString(digest[:])
+}
+
+// Use the same bounded delays/margin as the existing Tempo retry, only for
+// a validated observation whose CONNECT was known to fail before any send.
+// These attempts never refetch the provider or refresh its source timestamp.
+var fingridConnectRetryDelays = [...]time.Duration{2 * time.Second, 8 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second}
+
+func fingridRetryFresh(s sample, now time.Time) bool {
+	raw, _ := s.Values["latest_completed_to"].(string)
+	end, e := time.Parse(time.RFC3339Nano, raw)
+	const margin = 20 * time.Second
+	return e == nil && !s.Observed.IsZero() && end.Equal(s.Observed) &&
+		!end.After(now) && now.Add(margin).Before(end.Add(fingridMaxAge))
+}
+
+// Caller holds h.mu and has checked binding generation and context.
+func (h *handler) publishFingridLocked(id string, b *binding, s sample, payload map[string]any, online bool, seq uint64, now time.Time) {
+	newSeq := b.lastSeq != seq
+	if newSeq {
+		b.fingridRetryAt = time.Time{}
+		b.fingridRetryCount = 0
+	}
+	fresh := online && fingridRetryFresh(s, now)
+	retry := !newSeq && fresh && !b.fingridRetryAt.IsZero() && !now.Before(b.fingridRetryAt)
+	if !fresh {
+		b.fingridRetryAt = time.Time{}
+	}
+	if !newSeq && !retry {
+		return
+	}
+	b.lastSeq = seq
+	b.fingridRetryAt = time.Time{}
+	if online {
+		if !fresh || !s.Observed.After(b.fingridEnd) {
+			return
+		}
+	}
+	err := h.publishLocked(id, b, payload, online)
+	if online && !errors.Is(err, errMQTTBeforeSend) {
+		// Success OR uncertain send: preserve dedupe even on refresh of binding.
+		// A connect failure definitively precedes any MQTT PUBLISH, so don't
+		// advance the delivered-or-possibly-delivered watermark in that case.
+		b.fingridEnd = s.Observed
+	}
+	if err != nil {
+		if online && errors.Is(err, errMQTTBeforeSend) && b.fingridRetryCount < len(fingridConnectRetryDelays) {
+			due := time.Now().Add(fingridConnectRetryDelays[b.fingridRetryCount])
+			if fingridRetryFresh(s, due) {
+				b.fingridRetryAt = due
+				b.fingridRetryCount++
+			}
+		}
+		slog.Warn("MQTT telemetry/status publish failed")
+	} else if !online {
+		slog.Warn("upstream poll or mapping unavailable")
+	}
 }
