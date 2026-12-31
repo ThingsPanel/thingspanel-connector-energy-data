@@ -19,10 +19,13 @@ import (
 //
 //go:embed provider-configs/v1/D012-energinet-co2/dk1.json provider-configs/v1/D012-energinet-co2/dk2.json
 //go:embed provider-configs/v1/D014-energy-charts/at.json provider-configs/v1/D014-energy-charts/be.json provider-configs/v1/D014-energy-charts/ch.json provider-configs/v1/D014-energy-charts/cz.json provider-configs/v1/D014-energy-charts/de-lu.json provider-configs/v1/D014-energy-charts/dk1.json provider-configs/v1/D014-energy-charts/dk2.json provider-configs/v1/D014-energy-charts/fr.json provider-configs/v1/D014-energy-charts/hu.json provider-configs/v1/D014-energy-charts/it-north.json provider-configs/v1/D014-energy-charts/nl.json provider-configs/v1/D014-energy-charts/no2.json provider-configs/v1/D014-energy-charts/pl.json provider-configs/v1/D014-energy-charts/se4.json provider-configs/v1/D014-energy-charts/si.json
+//go:embed provider-configs/v1/D035-octopus/agile-flex-22-11-25-c.json
 var reviewedProfiles embed.FS
 
 func reviewedProfilePath(id string) (string, bool) {
 	switch id {
+	case "D035/GB-C":
+		return "provider-configs/v1/D035-octopus/agile-flex-22-11-25-c.json", true
 	case "D012/DK1", "D012/DK2":
 		return "provider-configs/v1/D012-energinet-co2/" + strings.ToLower(strings.TrimPrefix(id, "D012/")) + ".json", true
 	case "D014/AT", "D014/BE", "D014/CH", "D014/CZ", "D014/DE-LU", "D014/DK1", "D014/DK2", "D014/FR", "D014/HU", "D014/IT-North", "D014/NL", "D014/NO2", "D014/PL", "D014/SE4", "D014/SI":
@@ -170,6 +173,8 @@ func validateReviewedConfig(c energyConfig) error {
 	}
 	var id string
 	switch {
+	case c.ProviderID == "octopus" || (strings.EqualFold(u.Hostname(), "api.oegb-kraken.energy") && u.Path == "/v1/products/AGILE-FLEX-22-11-25/electricity-tariffs/E-1R-AGILE-FLEX-22-11-25-C/standard-unit-rates/"):
+		id = "D035/" + c.Region
 	case c.ProviderID == "energinet-co2" || (strings.EqualFold(u.Hostname(), "api.energidataservice.dk") && u.Path == "/dataset/CO2EmisProg"):
 		id = "D012/" + c.Region
 	case c.ProviderID == "energy-charts" || (strings.EqualFold(u.Hostname(), "api.energy-charts.info") && u.Path == "/price"):
@@ -240,6 +245,25 @@ const smardLicenseV1 = "CC BY 4.0 (creativecommons.org/licenses/by/4.0) from Bun
 // Refuse an unknown future license wording instead of trying to infer rights.
 func reviewedResponse(c energyConfig, doc any, items []any) error {
 	switch c.ProviderID {
+	case "octopus":
+		count, ok := lookup(doc, "/count")
+		n, valid := numeric(count)
+		if !ok || !valid || !jsonNumeric(count) || n != float64(len(items)) || len(items) > 98 {
+			return errors.New("Octopus incomplete or oversized tariff page")
+		}
+		for _, item := range items {
+			v, ok := lookup(item, "/value_inc_vat")
+			if !ok || !jsonNumeric(v) {
+				return errors.New("Octopus nonnumeric VAT-included unit rate")
+			}
+			for _, path := range []string{"/valid_from", "/valid_to"} {
+				v, ok := lookup(item, path)
+				stamp, valid := v.(string)
+				if !ok || !valid || !strings.HasSuffix(stamp, "Z") {
+					return errors.New("Octopus expected source UTC timestamp")
+				}
+			}
+		}
 	case "energy-charts":
 		v, ok := lookup(doc, "/license_info")
 		s, valid := v.(string)
@@ -281,6 +305,17 @@ func jsonNumeric(v any) bool {
 
 func reviewedPeriod(c energyConfig, from, to, now time.Time) error {
 	switch c.ProviderID {
+	case "octopus":
+		loc, e := time.LoadLocation(c.MarketTimezone)
+		if e != nil {
+			return errors.New("Octopus market timezone unavailable")
+		}
+		day := now.In(loc)
+		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
+		end := start.AddDate(0, 0, 2)
+		if from.Nanosecond() != 0 || from.Unix()%1800 != 0 || to.Sub(from) != 30*time.Minute || from.Before(start) || to.After(end) {
+			return errors.New("Octopus invalid half-hour or outside requested window")
+		}
 	case "energinet-co2":
 		if from.Nanosecond() != 0 || from.Unix()%300 != 0 || to.Sub(from) != 5*time.Minute {
 			return errors.New("energinet invalid five-minute UTC interval")

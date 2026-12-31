@@ -1,0 +1,46 @@
+{
+  "energy_config": {
+    "provider_id": "octopus",
+    "source_id": "octopus-148e8ff1859e69c2",
+    "endpoint": "https://api.oegb-kraken.energy/v1/products/AGILE-FLEX-22-11-25/electricity-tariffs/E-1R-AGILE-FLEX-22-11-25-C/standard-unit-rates/?page_size=200",
+    "region": "GB-C",
+    "auth": {
+      "type": "none"
+    },
+    "lock_auth": true,
+    "interval_seconds": 1800,
+    "timezone": "UTC",
+    "market_timezone": "Europe/London",
+    "metric": "price",
+    "series_type": "scheduled",
+    "input_unit": "GBp/kWh",
+    "attribution": "Octopus Energy Agile (VAT incl)",
+    "data_license": "Owner direct-use public API; no resale",
+    "data_source_url": "https://octopus.energy/smart/agile/",
+    "records_path": "/results",
+    "start_path": "/valid_from",
+    "end_path": "/valid_to",
+    "value_path": "/value_inc_vat",
+    "root_guards": [
+      {
+        "path": "/next",
+        "equals": null
+      }
+    ],
+    "record_guards": [
+      {
+        "path": "/payment_method",
+        "equals": null
+      }
+    ],
+    "query_window": {
+      "mode": "rfc3339",
+      "start_offset_days": 0,
+      "end_offset_days": 2,
+      "start_param": "period_from",
+      "end_param": "period_to"
+    },
+    "rate_group": "octopus-public",
+    "min_request_gap_seconds": 60
+  }
+}
