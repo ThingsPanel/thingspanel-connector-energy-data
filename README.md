@@ -8,6 +8,12 @@
 - [Energinet DK1/DK2 碳强度预测安装与使用](provider-configs/v1/D012-energinet-co2/README.md)：免 API key 的 5 分钟 UTC 预测，CC BY 4.0（保留归因，非实测），适用于正式 1.0.2。
 - [供应商配置参考](provider-configs/v1/README.zh-CN.md) 包含其他接口的技术参考；并非都可直接部署。Energinet 电价的授权、Fingrid 的注册、API key 和接口条件，以及 Energy-Charts 的许可校验与凭证容量必须分别确认，未具备条件不得启用。天气现况和其他专用多源配置不在本版本范围内。
 
+## 1.0.3 版本提案 / Proposed version 1.0.3
+
+[双语数据源使用指南 / Bilingual provider guide](provider-configs/v1/proposed-1.0.3/README.md)：Bright Sky / DWD 柏林小时温度预报、Energy-Charts / SMARD 15 个列明市场日前价格、Energinet 紧凑配置，保留既有 Tempo 及原 13 份配置。正式可用版本以官方签名安装目录为准。
+
+The proposed configuration adds Bright Sky / DWD Berlin hourly temperature forecasts, Energy-Charts / SMARD day-ahead prices for 15 named zones, and compact Energinet selectors while preserving Tempo and the original 13 vouchers. Install only when the compatible version is available in the official signed catalog.
+
 ## 法国 Tempo 用户合约电价（1.0.2）
 
 将独立第三方公开确认的蓝、白、红日历颜色与运营者自有六档含税峰谷合同费率（EUR/kWh TTC）组合为有效时间区间。用户自行填写各档费率及合同生效、截止时间；处理 Paris 当地 06:00/22:00 时段和夏令时，不生成未确认或合同有效期外的价格。颜色数据来源为 [calendrier-tempo.fr](https://www.calendrier-tempo.fr/api-tempo)，按 CC BY 4.0 保留归因及转换说明。它不是 EDF 官方价格接口，结果不代替供应商账单。
