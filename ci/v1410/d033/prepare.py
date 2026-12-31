@@ -3,6 +3,7 @@ import hashlib,pathlib,sys
 HERE=pathlib.Path(__file__).resolve().parent
 ROOT=HERE.parents[2]
 RUNTIME='68c313a3531f1eb3db08f228cde591e09481eace'
+TEST_PARENT='c915c29d7b9dc1f933e3ec935778fd12b2ad2aef'
 BASE_RUN='056a03a2bcd331889258a55c440a9ef5a94b5e6847133a137cd5ff115626105f'
 BASE_DOCKERFILE='0215b3f023bc2add4161aa69c63ea7f6c3819c024c881958ee7369f5f81e403a'
 TEST_PATHS=(
@@ -15,6 +16,13 @@ TEST_PATHS=(
  'lab/d033-simulator/main.go',
  'lab/d033-simulator/main_test.go',
 )
+CORRECTION_PATHS=(
+ '.github/workflows/acceptance-v1410.yml',
+ 'ci/v1410/d033/acceptance.py',
+ 'ci/v1410/d033/fixture.py',
+ 'ci/v1410/d033/prepare.py',
+ 'ci/v1410/d033/test_contract.py',
+)
 def once(s,old,new):
     assert s.count(old)==1,old
     return s.replace(old,new)
@@ -26,8 +34,9 @@ def generate(run: pathlib.Path):
     guard=(
         '[[ "${GITHUB_REPOSITORY:-}" == ThingsPanel/thingspanel-connector-energy-data && "${GITHUB_REF:-}" == refs/heads/tp819/p014-d033-next-stock-smoke && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]\n'
         '[[ "${TP819_D033_KIND:-}" =~ ^(national|region13|RG41)$ ]]\n'
-        '[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == '+RUNTIME+' ]]\n'
+        '[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == '+TEST_PARENT+' && "$(git rev-parse HEAD^^)" == '+RUNTIME+' ]]\n'
         '[[ "$(git diff --name-only '+RUNTIME+' HEAD | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in TEST_PATHS)+' | LC_ALL=C sort)" ]]\n'
+        '[[ "$(git diff --name-only '+TEST_PARENT+' HEAD | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in CORRECTION_PATHS)+' | LC_ALL=C sort)" ]]\n'
         '[[ -z "${TP819_CANDIDATE_REF:-}${TP819_CANDIDATE_CONFIG:-}${TP819_CANDIDATE_APP_SHA256:-}" && "${TP819_RAW_PACKAGE_ONLY:-false}" == false ]]'
     )
     s=once(s,'[[ "$(id -u)" == 0 ]]','[[ "$(id -u)" == 0 ]]\n'+guard)

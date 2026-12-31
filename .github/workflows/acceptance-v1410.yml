@@ -40,7 +40,7 @@ jobs:
           set -euo pipefail
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git rev-parse HEAD^)" == 68c313a3531f1eb3db08f228cde591e09481eace ]]
+          [[ "$(git rev-parse HEAD^)" == c915c29d7b9dc1f933e3ec935778fd12b2ad2aef && "$(git rev-parse HEAD^^)" == 68c313a3531f1eb3db08f228cde591e09481eace ]]
           python3 ci/v1410/d033/test_contract.py
           python3 ci/v1410/d033/prepare.py "$RUNNER_TEMP/d033-stock.sh"
           bash -n "$RUNNER_TEMP/d033-stock.sh"

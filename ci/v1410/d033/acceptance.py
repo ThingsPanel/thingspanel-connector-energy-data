@@ -1,7 +1,7 @@
 """Single authorized synthetic source on disposable stock Linux, actual tenant API."""
 from lab_api import api,init,read_private,save_private
 from fixture import *
-import base64,math,os,subprocess,sys,time,urllib.error,tempfile
+import math,os,subprocess,sys,time,urllib.error,tempfile
 kind=os.environ['TP819_D033_KIND']
 assert kind in PROFILES
 project=os.environ['TP819_PROJECT']
@@ -31,13 +31,12 @@ def verified_runtime():
     env=json.loads(call('docker','inspect','--format','{{json .Config.Env}}',cid))
     assert [e for e in env if e.startswith('ENERGY_DATA_ALLOWED_CIDRS=')]==['ENERGY_DATA_ALLOWED_CIDRS='+IP+'/32']
     passed('running exact local app and fixture DNS')
-def tenant_claims(token):
-    # Only for local corroboration of the authenticated API row; signature
-    # validation belongs to the actual server, not this decoder.
-    part=token.split('.')[1]
-    claims=json.loads(base64.urlsafe_b64decode(part+'='*(-len(part)%4)))
-    assert claims.get('authority')=='TENANT_ADMIN' and valid_uuid(claims.get('tenant_id'))
-    return claims['tenant_id']
+def tenant_identity(tenant):
+    # These endpoints are authenticated by the actual stock server;
+    # do not parse, inspect, or print the session token.
+    server_tenant=api('GET','/api/v1/user/tenant/id',tenant)
+    detail=api('GET','/api/v1/user/detail',tenant)
+    return verify_tenant_detail(server_tenant,detail)
 def accesses(tenant,pid):
     return api('GET','/api/v1/service/access/list',tenant,query={'service_plugin_id':pid,'page':1,'page_size':10})
 def devices(tenant,aid):
@@ -56,7 +55,7 @@ def form_valid(form):
     return r.get('type')=='input' and isinstance(rule,dict) and rule.get('required') is True and rule.get('type')=='string'
 def bind():
     verified_runtime()
-    admin,tenant=init();tid=tenant_claims(tenant);passed('tenant role')
+    admin,tenant=init();tid,uid=tenant_identity(tenant);passed('tenant role')
     plugin=api('GET','/api/v1/service/plugin/info',tenant,query={'service_identifier':'energy-data'})
     pid=plugin['id'];assert valid_uuid(pid)
     assert form_valid(api('GET','/api/v1/service/access/voucher/form',tenant,query={'service_plugin_id':pid}));passed('voucher form')
@@ -93,13 +92,13 @@ def bind():
     passed('actual binding')
     device_page(devices(tenant,aid),did);passed('bound service filter')
     access_page(accesses(tenant,pid),tid,pid,aid,v)
-    save_private('d033-bound.json',{'started':started,'voucher':v,'access_id':aid,'device_id':did,'plugin_id':pid,'tenant_id':tid,'kind':kind})
+    save_private('d033-bound.json',{'started':started,'voucher':v,'access_id':aid,'device_id':did,'plugin_id':pid,'tenant_id':tid,'user_id':uid,'kind':kind})
     subprocess.run(['python3','tools/scope_sync.py','once','--stack-dir',os.getcwd()],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     passed('official single scope refresh')
 
 def readback():
     _,tenant=init();st=read_private('d033-bound.json')
-    assert st['kind']==kind and tenant_claims(tenant)==st['tenant_id']
+    assert st['kind']==kind and tenant_identity(tenant)==(st['tenant_id'],st['user_id'])
     aid=st['access_id'];did=st['device_id'];pid=st['plugin_id'];v=st['voucher'];assert v==voucher(kind)
     access_page(accesses(tenant,pid),st['tenant_id'],pid,aid,v)
     device_page(devices(tenant,aid),did)

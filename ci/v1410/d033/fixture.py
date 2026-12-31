@@ -48,3 +48,13 @@ def device_page(page,device_id=None):
     if device_id is None:assert page['total']==0 and page['list']==[]
     else:assert page['total']==1 and len(page['list'])==1 and page['list'][0].get('id')==device_id
 def valid_uuid(x):return isinstance(x,str) and re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}',x) is not None
+
+LAB_TENANT_EMAIL='tp819-lab-tenant@example.invalid'
+def verify_tenant_detail(server_tenant,detail):
+    # Exact stock CE v1.4.9 legacy SYS_ADMIN CreateUser uses 8 hex
+    # tenant IDs, separately from the full user UUID.
+    assert isinstance(server_tenant,str) and re.fullmatch(r'[0-9a-f]{8}',server_tenant)
+    assert isinstance(detail,dict) and detail.get('tenant_id')==server_tenant
+    assert detail.get('authority')=='TENANT_ADMIN' and detail.get('status')=='N'
+    assert detail.get('email')==LAB_TENANT_EMAIL and valid_uuid(detail.get('id'))
+    return server_tenant,detail['id']
