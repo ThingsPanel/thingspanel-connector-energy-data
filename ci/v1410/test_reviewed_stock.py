@@ -18,6 +18,8 @@ class TestReview(unittest.TestCase):
             self.assertEqual(json.loads(v['energy_config']),{'profile':s.profile(k)})
             self.assertLess(len(s.make_voucher(k).encode()),999)
         self.assertEqual(len(set(map(s.number_for,s.KINDS))),3)
+        neg=json.loads(s.make_voucher('DE-LU',invalid_probe=True)); self.assertEqual(json.loads(neg['energy_config']),{'profile':'D014/DE-LU','timeout_seconds':11})
+        self.assertNotEqual(s.make_voucher('DE-LU',True),s.make_voucher('DE-LU'))
         self.assertEqual(s.number_for('DK1'),'energy-3fb12b3655a2dc8df5121198')
         self.assertEqual(s.number_for('DK2'),'energy-ba2a8127807391660db99cce')
     def test_form_wrapper(self):

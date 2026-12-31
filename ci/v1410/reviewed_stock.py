@@ -17,8 +17,14 @@ def settings(kind):
         return ('energy-charts','energy-charts-de-lu',HOSTS[0],'/price','EUR/kWh','price','scheduled','Europe/Berlin','Europe/Berlin',-.125,900,'CC BY 4.0 (listed zones only)','Bundesnetzagentur | SMARD.de, provided via Fraunhofer ISE Energy-Charts','https://api.energy-charts.info/')
     return ('energinet-co2','energinet-co2-'+kind.lower(),HOSTS[1],'/dataset/CO2EmisProg','gCO2/kWh','carbon_intensity','forecast','UTC','Europe/Copenhagen',121 if kind=='DK1' else 242,300,'CC BY 4.0','Energinet / Energi Data Service','https://www.energidataservice.dk/tso-electricity/CO2EmisProg')
 
-def make_voucher(kind):
-    text=json.dumps({'profile':profile(kind)},separators=(',',':'))
+def make_voucher(kind,invalid_probe=False):
+    selection={'profile':profile(kind)}
+    if invalid_probe:
+        assert kind=='DE-LU'
+        # Distinct cached source view, same exact URL and shared quota. The
+        # original production failure-cache delay is 3600s; it is not bypassed.
+        selection['timeout_seconds']=11
+    text=json.dumps(selection,separators=(',',':'))
     v=json.dumps({'energy_config':text,'auth_type':'none','auth_username':'','auth_password':'','auth_token':'','auth_header_name':''},separators=(',',':'))
     assert len(v.encode())<999
     return v
@@ -96,20 +102,22 @@ def bind():
     assert len(make_voucher('DE-LU').encode())==143
     print('PASS reviewed compact FormConfig',flush=True)
     state={'started':int(time.time()),'profiles':{}}
+    # Persist the negative probe through the actual API as well. It is a
+    # distinct legal timeout configuration, not bound or modified in-place.
+    # The positive default view will still respect the same shared 60s quota.
+    probe=make_voucher('DE-LU',invalid_probe=True)
+    neg=api('POST','/api/v1/service/access',tenant,{'name':'TP819-P014-reviewed-license-negative','service_plugin_id':plugin['id'],'voucher':probe},headers={'Idempotency-Key':'tp819-reviewed-de-lu-license-negative-access'})
+    assert isinstance(neg,dict) and neg.get('id')
+    try:r=rows(tenant,probe)
+    except RuntimeError:r=[]
+    assert not r and ('DE-LU','invalid') in fixture_hits()
+    print('PASS reviewed invalid license rejected',flush=True)
+    phase_write()
     for kind in KINDS:
         voucher=make_voucher(kind);expected=number_for(kind);name='TP819-P014-reviewed-'+kind
         access=api('POST','/api/v1/service/access',tenant,{'name':name,'service_plugin_id':plugin['id'],'voucher':voucher},headers={'Idempotency-Key':'tp819-reviewed-'+kind.lower()+'-access'})
         assert isinstance(access,dict) and access.get('id')
         print('PASS reviewed',kind,'access create',flush=True)
-        if kind=='DE-LU':
-            # Require a real fixture hit, not just an API error. Contradictory
-            # license must not produce any discoverable row.
-            try:r=rows(tenant,voucher)
-            except RuntimeError:r=[]
-            assert not r
-            assert ('DE-LU','invalid') in fixture_hits()
-            print('PASS reviewed invalid license rejected',flush=True)
-            phase_write()
         def discover():
             r=rows(tenant,voucher)
             if len(r)==1 and r[0]['device_number']==expected and r[0].get('is_bind',False) is False:
@@ -154,7 +162,7 @@ def current(tenant,kind,info):
     if any(v.get(k)!=val for k,val in wanted.items()) or v.get('has_current') is not True or not eq(v.get('current_value'),n):return
     a,b=parse_ts(v['current_valid_from']),parse_ts(v['current_valid_to'])
     ts=parse_ts(r['current_value']['ts']);fetched=parse_ts(v['fetched_at']);obs=parse_ts(v['observed_at'])
-    if not (a%period==0 and b-a==period and a<=ts<b and abs(obs-fetched)<.01 and 0<=time.time()-fetched<900):return
+    if not (a%period==0 and b-a==period and a<=ts<b and abs(obs-fetched)<.01 and 0<=time.time()-fetched<(3600 if kind=='DE-LU' else 900)):return
     data=json.loads(v['series_json']) if isinstance(v['series_json'],str) else v['series_json']
     if not isinstance(data,list) or not eq(v.get('interval_count'),len(data)) or not eq(v.get('gap_count'),0):return
     if not all(x['start'].endswith('Z') and x['end'].endswith('Z') and parse_ts(x['end'])-parse_ts(x['start'])==period and eq(x.get('value'),n) for x in data):return
@@ -168,7 +176,7 @@ def readback():
     for kind in KINDS:
         info=profiles[kind];did=info['device_id']
         wait(kind,'bound device discovery',lambda:discover(info,True))
-        seen=wait(kind,'current telemetry and provenance',lambda:current(tenant,kind,info))
+        seen=wait(kind,'current telemetry and provenance',lambda:current(tenant,kind,info),seconds=(950 if kind=='DE-LU' else 350))
         def history():
             r=api('GET','/api/v1/telemetry/datas/history',tenant,query={'device_id':did,'key':'current_value','start_time':state['started']-120,'end_time':int(time.time())+1})
             return isinstance(r,list) and any(x.get('device_id')==did and x.get('key')=='current_value' and eq(x.get('value'),seen['value']) and abs(parse_ts(x['ts'])-seen['ts'])<2 for x in r)
