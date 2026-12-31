@@ -245,6 +245,8 @@ const smardLicenseV1 = "CC BY 4.0 (creativecommons.org/licenses/by/4.0) from Bun
 // Refuse an unknown future license wording instead of trying to infer rights.
 func reviewedResponse(c energyConfig, doc any, items []any) error {
 	switch c.ProviderID {
+	case fingridProvider:
+		return fingridResponse(doc, items)
 	case "octopus":
 		count, ok := lookup(doc, "/count")
 		n, valid := numeric(count)
@@ -305,6 +307,8 @@ func jsonNumeric(v any) bool {
 
 func reviewedPeriod(c energyConfig, from, to, now time.Time) error {
 	switch c.ProviderID {
+	case fingridProvider:
+		return fingridPeriodCheck(from, to, now)
 	case "octopus":
 		loc, e := time.LoadLocation(c.MarketTimezone)
 		if e != nil {

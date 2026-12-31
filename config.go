@@ -351,6 +351,9 @@ func (c *energyConfig) validate() error {
 			return errors.New("invalid JSON pointer")
 		}
 	}
+	if e := validateFingrid(*c, u); e != nil {
+		return e
+	}
 	if c.ProviderID == "forecast-solar" {
 		if e := validateForecastSolar(*c, u); e != nil {
 			return e

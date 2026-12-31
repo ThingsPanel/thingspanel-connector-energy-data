@@ -28,6 +28,8 @@ type pollState struct {
 	data      *seriesData
 	selection string
 	err       error
+	// Watermark scoped to this active in-memory poll state, not persisted.
+	fingridEnd time.Time
 }
 type binding struct {
 	config     energyConfig
@@ -36,6 +38,7 @@ type binding struct {
 	remoteID   string
 	generation uint64
 	lastSeq    uint64
+	fingridEnd time.Time
 	// Tempo retries only when a connection failed before any MQTT send.
 	tempoRetryAt    time.Time
 	tempoRetryCount int
@@ -143,6 +146,13 @@ func (s *pollState) samplesDue(ctx context.Context, c energyConfig) ([]sample, u
 		return s.tempoSamplesDue(ctx, c, time.Now())
 	}
 	if time.Now().Before(s.next) {
+		if c.ProviderID == fingridProvider && s.data != nil && time.Since(s.fingridEnd) > fingridMaxAge {
+			s.seq++
+			s.samples = nil
+			s.data = nil
+			s.selection = ""
+			s.err = errors.New("Fingrid last source interval expired")
+		}
 		if s.data != nil && s.err == nil {
 			one, selection := s.data.sample(c, time.Now())
 			if selection != s.selection {
@@ -158,7 +168,24 @@ func (s *pollState) samplesDue(ctx context.Context, c energyConfig) ([]sample, u
 	}
 	now := time.Now()
 	data, err := fetchSeries(ctx, c, s.client, now)
-	s.seq++
+	if c.ProviderID == fingridProvider && err == nil {
+		end := data.Periods[0].End
+		if !end.After(s.fingridEnd) {
+			if end.Equal(s.fingridEnd) && s.data != nil && s.err == nil && data.Periods[0] == s.data.Periods[0] {
+				// An identical source sample is not a fresh observation.
+				s.next = time.Now().Add(time.Duration(c.IntervalSeconds) * time.Second)
+				return s.samples, s.seq, nil
+			}
+			err = errors.New("Fingrid stale, retrograde or revised completed interval")
+		} else {
+			s.fingridEnd = end
+		}
+	}
+	if c.ProviderID == fingridProvider && err != nil && s.err != nil && s.data == nil {
+		// No additional offline/status event for repeated invalid observations.
+	} else {
+		s.seq++
+	}
 	s.samples = nil
 	s.data = nil
 	s.selection = ""
@@ -273,14 +300,18 @@ func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	oldKey := ""
+	var fingridEnd time.Time
 	if old := h.bound[req.DeviceID]; old != nil {
 		oldKey = groupKey(old.config)
+		if c.ProviderID == fingridProvider && old.config.ProviderID == fingridProvider {
+			fingridEnd = old.fingridEnd
+		}
 		if old.client != nil {
 			old.client.Disconnect(100)
 		}
 	}
 	h.nextGeneration++
-	h.bound[req.DeviceID] = &binding{config: c, raw: clone(req.DeviceConfig), remoteID: remote, token: req.AccessToken, generation: h.nextGeneration}
+	h.bound[req.DeviceID] = &binding{config: c, raw: clone(req.DeviceConfig), remoteID: remote, token: req.AccessToken, generation: h.nextGeneration, fingridEnd: fingridEnd}
 	if oldKey != "" && oldKey != groupKey(c) {
 		h.dropUnusedLocked(oldKey)
 	}
@@ -493,6 +524,15 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 				// Preserve the existing once-per-sequence behavior for all other
 				// providers, successes, and uncertain MQTT sends.
 				b.lastSeq = seq
+				if j.cfg.ProviderID == fingridProvider && online {
+					if !s.Observed.After(b.fingridEnd) {
+						h.mu.Unlock()
+						continue
+					}
+					// Same policy as existing once-per-sequence MQTT sends:
+					// never replay a possibly delivered interval.
+					b.fingridEnd = s.Observed
+				}
 				b.tempoRetryAt = time.Time{}
 				if err := h.publishLocked(entry.id, b, payload, online); err != nil {
 					if freshTempoCurrent && errors.Is(err, errMQTTBeforeSend) && b.tempoRetryCount < len(tempoConnectRetryDelays) {

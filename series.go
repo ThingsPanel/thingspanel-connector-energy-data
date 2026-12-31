@@ -108,13 +108,14 @@ var processLimiter = struct {
 
 // Reserve before HTTP call, not after: regions and tenants sharing an API allowance are serialized.
 func reserveRate(c energyConfig, now time.Time) error {
-	if c.RateGroup == "" {
+	group := effectiveRateGroup(c)
+	if group == "" {
 		return nil
 	}
 	processLimiter.mu.Lock()
 	defer processLimiter.mu.Unlock()
 	if len(processLimiter.groups) >= 128 {
-		if _, ok := processLimiter.groups[c.RateGroup]; !ok {
+		if _, ok := processLimiter.groups[group]; !ok {
 			for group, record := range processLimiter.groups {
 				if record.next.Add(time.Hour).Before(now) {
 					delete(processLimiter.groups, group)
@@ -125,7 +126,7 @@ func reserveRate(c energyConfig, now time.Time) error {
 			}
 		}
 	}
-	old := processLimiter.groups[c.RateGroup]
+	old := processLimiter.groups[group]
 	gap := time.Duration(c.MinRequestGapSeconds) * time.Second
 	if old.gap > gap {
 		gap = old.gap
@@ -133,20 +134,21 @@ func reserveRate(c energyConfig, now time.Time) error {
 	if now.Before(old.next) {
 		return &pollError{reason: "shared provider rate limit", retryAfter: old.next.Sub(now)}
 	}
-	processLimiter.groups[c.RateGroup] = limiterRecord{next: now.Add(gap), gap: gap}
+	processLimiter.groups[group] = limiterRecord{next: now.Add(gap), gap: gap}
 	return nil
 }
 func extendRate(c energyConfig, now time.Time, after time.Duration) {
-	if c.RateGroup == "" || after <= 0 {
+	group := effectiveRateGroup(c)
+	if group == "" || after <= 0 {
 		return
 	}
 	processLimiter.mu.Lock()
 	defer processLimiter.mu.Unlock()
-	rec := processLimiter.groups[c.RateGroup]
+	rec := processLimiter.groups[group]
 	until := now.Add(after)
 	if until.After(rec.next) {
 		rec.next = until
-		processLimiter.groups[c.RateGroup] = rec
+		processLimiter.groups[group] = rec
 	}
 }
 func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
@@ -200,7 +202,12 @@ func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now t
 	if e != nil {
 		var pe *pollError
 		if errors.As(e, &pe) {
-			if reviewedD014Rate(c) && pe.reason == "HTTP status 429" && pe.retryAfter <= 0 {
+			if c.ProviderID == fingridProvider && pe.reason == "HTTP status 403" {
+				// 403 may be exhausted daily allowance or forbidden access.
+				// Conservative local hold; no key-switching or quota probing.
+				pe.retryAfter = 24 * time.Hour
+				extendRate(c, time.Now(), pe.retryAfter)
+			} else if reviewedD014Rate(c) && pe.reason == "HTTP status 429" && pe.retryAfter <= 0 {
 				pe.retryAfter = reviewedD014FallbackRate(c, time.Now())
 			} else if c.ProviderID == "forecast-solar" && c.RecordMode == "timestamp_map" && pe.reason == "HTTP status 429" && pe.retryAfter <= 0 {
 				// Public quota is rolling per hour. Unknown remaining budget: hold the entire shared group for one hour.
@@ -447,5 +454,9 @@ func (d *seriesData) sample(c energyConfig, now time.Time) (sample, string) {
 			break
 		}
 	}
-	return sample{ID: c.SourceID, Name: c.ProviderID + " " + c.SourceID, Values: v, Observed: d.Fetched}, strings.Join(sel, ";")
+	observed := d.Fetched
+	if c.ProviderID == fingridProvider && len(d.Periods) == 1 {
+		observed = d.Periods[0].End
+	}
+	return sample{ID: c.SourceID, Name: c.ProviderID + " " + c.SourceID, Values: v, Observed: observed}, strings.Join(sel, ";")
 }
