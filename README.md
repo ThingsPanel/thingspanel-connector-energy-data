@@ -14,6 +14,8 @@
 
 [aWATTar 奥地利使用说明 / aWATTar Austria guide](provider-configs/v1/v1.0.3/D003-aWATTar-AT.md)：现有 1.0.3 可选第二 AT 批发电价来源（运营者自用直连，100 次/日公平使用）。
 
+[EPEX Predictor 使用说明 / Electricity price planning guide](provider-configs/v1/v1.0.3/D020-EPEX-Predictor.md)：已有十区域混合价格规划参考，统一 forecast（自用直连，不作零售结算）。
+
 The 1.0.3 guide covers Bright Sky / DWD Berlin hourly temperature forecasts, Energy-Charts / SMARD day-ahead prices for 15 named zones, and compact Energinet selectors while preserving Tempo and the original 13 vouchers. Use it only if version 1.0.3 is actually available from the official signed catalog; otherwise continue using the 1.0.2 guide above.
 
 ## 法国 Tempo 用户合约电价（1.0.2）

@@ -11,6 +11,7 @@ This guide applies to energy-data 1.0.3. Install only a version actually availab
 |---|---|---|
 | D006 Bright Sky / DWD | 德国柏林示例站点的小时温度预报；hourly temperature forecast for the Berlin example site | [使用说明 / Guide](D006-Bright-Sky.md) |
 | D003 aWATTar / EPEX Spot | AT 可选第二来源的计划批发电价（自用直连）；optional second AT scheduled wholesale price source (direct own use) | [使用说明 / Guide](D003-aWATTar-AT.md) |
+| D020 EPEX Predictor | 既有十区域 48 小时混合价格规划参考（统一 forecast）；existing ten-region 48-hour mixed-price planning, all forecast | [使用说明 / Guide](D020-EPEX-Predictor.md) |
 | D014 Energy-Charts / SMARD | 15 个列明市场的 15 分钟日前电价；15-minute day-ahead wholesale price for 15 named bidding zones | [使用说明 / Guide](D014-Energy-Charts.md) |
 | D012 Energinet | DK1、DK2 五分钟 UTC 电网碳强度预测；5-minute UTC grid carbon-intensity forecast | [紧凑配置 / Compact configuration](D012-compact.md) |
 | D008 Tempo | 法国独立确认日历颜色与用户自有六档含税合约费率；third-party confirmed calendar colors + six user-provided TTC rates | [现有说明 / Existing guide](../tempo/README.md) |
