@@ -1,0 +1,35 @@
+{
+  "energy_config": {
+    "provider_id": "forecast-solar",
+    "source_id": "solar-c9de5e3141d5dbc0617e",
+    "endpoint": "https://api.forecast.solar/estimate/51.5/-0.1/30/0/2?time=utc&full=1&resolution=60",
+    "region": "site",
+    "auth": {
+      "type": "none"
+    },
+    "lock_auth": true,
+    "interval_seconds": 3600,
+    "timezone": "UTC",
+    "market_timezone": "UTC",
+    "metric": "power",
+    "series_type": "forecast",
+    "input_unit": "W",
+    "timestamp_mode": "rfc3339",
+    "attribution": "Forecast.Solar",
+    "data_license": "Public plan; no redistribution rights asserted",
+    "data_source_url": "https://forecast.solar/pricing",
+    "record_mode": "timestamp_map",
+    "records_path": "/result/watts",
+    "start_path": "/start",
+    "value_path": "/value",
+    "duration_seconds": 3600,
+    "root_guards": [
+      {
+        "path": "/message/code",
+        "equals": 0
+      }
+    ],
+    "rate_group": "forecast-solar-public",
+    "min_request_gap_seconds": 310
+  }
+}

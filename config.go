@@ -259,6 +259,10 @@ func (c *energyConfig) validate() error {
 	}
 	switch c.RecordMode {
 	case "array", "object":
+	case "timestamp_map":
+		if c.ProviderID != "forecast-solar" {
+			return errors.New("timestamp_map is restricted to the reviewed Forecast.Solar end-key contract")
+		}
 	case "parallel_arrays":
 		if c.RecordsPath != "" || c.EndPath != "" || c.UnitPath != "" || len(c.RecordGuards) > 0 {
 			return errors.New("parallel_arrays require root start/value arrays, explicit duration and root unit guard")
@@ -336,6 +340,11 @@ func (c *energyConfig) validate() error {
 	for _, p := range []string{c.RecordsPath, c.StartPath, c.EndPath, c.ValuePath, c.UnitPath, c.SuccessPath} {
 		if !validPointer(p) || len(p) > 512 {
 			return errors.New("invalid JSON pointer")
+		}
+	}
+	if c.ProviderID == "forecast-solar" {
+		if e := validateForecastSolar(*c, u); e != nil {
+			return e
 		}
 	}
 	return nil
