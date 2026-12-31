@@ -23,6 +23,6 @@
    token 仅通过受信客户端的秘密配置传入，不写入文件或日志。响应 code=200 且 data.id 存在才代表接入点保存成功。若断连，先 GET /api/v1/service/access/operations/<原操作键> 核对，再决定是否重复提交，保持原键与原内容。
 3. 通过既有服务插件设备发现/绑定流程，选取该源的稳定 remote_id 和设备号，统一配置源、region、metric、series_type、unit、fetched_at、interval_count、gap_count、has_current/has_next、current_value/next_value 及有效时段、attribution、data_license、data_source_url。结果过期或存在缺口时不要把旧值、零或未来预报当作实际数据。
 
-这些配置使用发布的 P014 1.0.1 数据解析和现有服务接入 API。D020 适用于规划用途；D003 仅奥地利已核定的直接使用权限，D012 接入点配置不等于完整供应商数据保障。以上配置不代表各供应商真实数据或平台全生命周期保障。首次部署按实际账户权限、源数据时间、用量额度及现场网络核对，不用于计费和控制。没有在文件中包含真实供应商观测数据。D014 不属于本组配置，使用前需要确认新版的许可证和容量校验。
+这些配置使用发布的 P014 1.0.1 数据解析和现有服务接入 API。D020 适用于规划用途；D003 仅奥地利已核定的直接使用权限，D012 的 [1.0.2 使用说明与双区域独立平台模拟验收](../D012-energinet-co2/README.md) 记录了现有正式应用的测试边界；不代表真实供应商数据保证。其他配置不代表供应商真实数据或平台全生命周期保障。首次部署按实际账户权限、源数据时间、用量额度及现场网络核对，不用于计费和控制。没有在文件中包含真实供应商观测数据。D014 不属于本组配置，使用前需要确认新版的许可证和容量校验。
 
 相关资料：[原版 provider 配置](../README.zh-CN.md)、[D012/D014 原版接口记录](../../../docs/d012-d014-platform-validation.md)、[原任务 D020 配置说明](https://github.com/ThingsPanel/thingspanel-connector-kit/pull/25)。
