@@ -37,7 +37,7 @@ func main() {
 			log.Fatal("unexpected Tempo fixture listener")
 		}
 		go func() {
-			server := http.Server{Addr: tempoAddr, Handler: tempoFixtureHandler(time.Now), ReadHeaderTimeout: 5 * time.Second}
+			server := http.Server{Addr: tempoAddr, Handler: reviewedFixtureHandler(dir, time.Now, tempoFixtureHandler(time.Now)), ReadHeaderTimeout: 5 * time.Second}
 			log.Fatal(server.ListenAndServeTLS(filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")))
 		}()
 	}
