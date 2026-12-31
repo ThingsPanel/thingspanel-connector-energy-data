@@ -1,0 +1,29 @@
+{
+  "energy_config": {
+    "provider_id": "neso",
+    "source_id": "neso-gb-national",
+    "endpoint": "https://api.carbonintensity.org.uk/intensity/__from_utc__/fw48h",
+    "region": "GB",
+    "auth": {
+      "type": "none"
+    },
+    "lock_auth": true,
+    "interval_seconds": 3600,
+    "timezone": "UTC",
+    "market_timezone": "Europe/London",
+    "metric": "carbon_intensity",
+    "series_type": "forecast",
+    "input_unit": "gCO2/kWh",
+    "timestamp_mode": "iso_minute",
+    "attribution": "National Energy System Operator Carbon Intensity API",
+    "data_license": "CC BY 4.0 + API terms; no resale/endorsement",
+    "data_source_url": "https://carbonintensity.org.uk/",
+    "records_path": "/data",
+    "start_path": "/from",
+    "end_path": "/to",
+    "value_path": "/intensity/forecast",
+    "rolling_from_utc": true,
+    "rate_group": "neso",
+    "min_request_gap_seconds": 60
+  }
+}

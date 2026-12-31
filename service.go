@@ -11,9 +11,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
+	"github.com/eclipse/paho.mqtt.golang/packets"
 	sdk "github.com/thingspanel/device-connector-sdk-go"
 )
 
@@ -39,7 +41,10 @@ type binding struct {
 	// Tempo retries only when a connection failed before any MQTT send.
 	tempoRetryAt    time.Time
 	tempoRetryCount int
-	client          mqtt.Client
+	// NESO retries are separate from the existing Tempo state.
+	nesoRetryAt    time.Time
+	nesoRetryCount int
+	client         mqtt.Client
 }
 type handler struct {
 	tempoFeed       *tempoFeed
@@ -450,7 +455,72 @@ func tempoRetryFresh(s sample, now time.Time) bool {
 		now.Add(margin).Before(s.Observed.Add(tempoPoll))
 }
 
+var nesoConnectRetryDelays = [...]time.Duration{2 * time.Second, 8 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second}
+
+// Require the exact reviewed opt-ins with an active numeric interval and
+// fresh cached fetch. Reserve 20 seconds for the bounded CONNECT/telemetry/
+// status operations. This is a publish retry, not a provider retry.
+func nesoRetryFresh(c energyConfig, s sample, now time.Time) bool {
+	if !c.RollingFromUTC || c.ProviderID != "neso" || c.TimestampMode != "iso_minute" ||
+		c.IntervalSeconds < 600 || s.Values["has_current"] != true || s.Observed.IsZero() ||
+		now.Before(s.Observed) {
+		return false
+	}
+	n, valid := s.Values["current_value"].(float64)
+	if !valid || !finite(n) || n < 0 {
+		return false
+	}
+	fromRaw, _ := s.Values["current_valid_from"].(string)
+	untilRaw, _ := s.Values["current_valid_to"].(string)
+	from, fromErr := time.Parse(time.RFC3339Nano, fromRaw)
+	until, untilErr := time.Parse(time.RFC3339Nano, untilRaw)
+	const margin = 20 * time.Second
+	return fromErr == nil && untilErr == nil && !now.Before(from) &&
+		now.Add(margin).Before(until) &&
+		now.Add(margin).Before(s.Observed.Add(time.Duration(c.IntervalSeconds)*time.Second))
+}
+
+// Paho's exact typed connection result is known for completed CONNECTs.
+// Never treat authentication, other refusal, or an unclassified/unfinished
+// CONNECT as transient. Do not expose the broker's raw error.
+func nesoConnectFailure(completed bool, err error) error {
+	if completed && errors.Is(err, packets.ErrorRefusedServerUnavailable) {
+		return errMQTTBeforeSend
+	}
+	if completed && errors.Is(err, packets.ErrorNetworkError) {
+		// The SDK's generic network wrapper can also contain invalid
+		// CONNACK/TLS/other persistent faults. Retry only a recognized
+		// transport error, not a bare or opaque network wrapper.
+		var ne net.Error
+		if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) ||
+			errors.Is(err, syscall.ETIMEDOUT) || errors.Is(err, syscall.EHOSTUNREACH) ||
+			errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EPIPE) ||
+			(errors.As(err, &ne) && ne.Timeout()) {
+			return errMQTTBeforeSend
+		}
+	}
+	return errors.New("MQTT connect not retryable")
+}
+
 func (h *handler) runJob(ctx context.Context, j pollJob) {
+	if j.cfg.RollingFromUTC {
+		// A queued NESO job whose entire scope was revoked or replaced
+		// must not recreate its dropped state or fetch on the stale job.
+		h.mu.Lock()
+		currentBinding := false
+		for _, entry := range j.bindings {
+			b := h.bound[entry.id]
+			if b != nil && b.generation == entry.generation && b.token != "" &&
+				b.remoteID == entry.remote && groupKey(b.config) == j.key {
+				currentBinding = true
+				break
+			}
+		}
+		h.mu.Unlock()
+		if !currentBinding || ctx.Err() != nil {
+			return
+		}
+	}
 	st, err := h.stateFor(j.cfg)
 	if err != nil {
 		return
@@ -476,28 +546,46 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 		}
 		h.mu.Lock()
 		b := h.bound[entry.id]
-		if b != nil && b.generation == entry.generation {
+		if b != nil && b.generation == entry.generation &&
+			(!j.cfg.RollingFromUTC || (b.token != "" && b.remoteID == entry.remote && groupKey(b.config) == j.key)) {
 			now := time.Now()
 			freshTempoCurrent := j.cfg.TempoContract != nil && online &&
 				tempoRetryFresh(s, now)
+			freshNESOCurrent := j.cfg.RollingFromUTC && online && b.token != "" && ctx.Err() == nil &&
+				(h.info.MQTTBroker != "" || h.publishOverride != nil) && nesoRetryFresh(j.cfg, s, now)
 			newSeq := b.lastSeq != seq
 			if newSeq {
 				b.tempoRetryAt = time.Time{}
 				b.tempoRetryCount = 0
+				b.nesoRetryAt = time.Time{}
+				b.nesoRetryCount = 0
 			}
 			retry := !newSeq && freshTempoCurrent && !b.tempoRetryAt.IsZero() && !now.Before(b.tempoRetryAt)
+			nesoRetry := !newSeq && freshNESOCurrent && !b.nesoRetryAt.IsZero() && !now.Before(b.nesoRetryAt)
 			if !freshTempoCurrent {
 				b.tempoRetryAt = time.Time{}
 			}
-			if newSeq || retry {
+			if !freshNESOCurrent {
+				b.nesoRetryAt = time.Time{}
+			}
+			if newSeq || retry || nesoRetry {
 				// Preserve the existing once-per-sequence behavior for all other
 				// providers, successes, and uncertain MQTT sends.
 				b.lastSeq = seq
 				b.tempoRetryAt = time.Time{}
+				b.nesoRetryAt = time.Time{}
 				if err := h.publishLocked(entry.id, b, payload, online); err != nil {
 					if freshTempoCurrent && errors.Is(err, errMQTTBeforeSend) && b.tempoRetryCount < len(tempoConnectRetryDelays) {
 						b.tempoRetryAt = time.Now().Add(tempoConnectRetryDelays[b.tempoRetryCount])
 						b.tempoRetryCount++
+					}
+					if freshNESOCurrent && errors.Is(err, errMQTTBeforeSend) &&
+						b.nesoRetryCount < len(nesoConnectRetryDelays) {
+						at := time.Now().Add(nesoConnectRetryDelays[b.nesoRetryCount])
+						if nesoRetryFresh(j.cfg, s, at) {
+							b.nesoRetryAt = at
+							b.nesoRetryCount++
+						}
 					}
 					slog.Warn("MQTT telemetry/status publish failed")
 				} else if !online {
@@ -521,9 +609,23 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 			b.client = nil
 		}
 		opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("energy-data-" + id).SetUsername(b.token).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false)
+		if b.config.RollingFromUTC {
+			// Explicit MQTT 3.1.1 prevents Paho's automatic legacy CONNECT
+			// fallback from masking a real CONNACK authorization refusal.
+			opts.SetProtocolVersion(4)
+		}
 		c := mqtt.NewClient(opts)
 		tok := c.Connect()
-		if !tok.WaitTimeout(6*time.Second) || tok.Error() != nil {
+		completed := tok.WaitTimeout(6 * time.Second)
+		if !completed || tok.Error() != nil {
+			if b.config.RollingFromUTC {
+				var connectErr error
+				if completed {
+					connectErr = tok.Error()
+				}
+				c.Disconnect(100)
+				return nesoConnectFailure(completed, connectErr)
+			}
 			c.Disconnect(100)
 			return errMQTTBeforeSend
 		}
