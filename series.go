@@ -172,6 +172,9 @@ func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
 	if c.BrightSkyForecast {
 		q.Set("date", start.Format("2006-01-02"))
 		q.Set("last_date", end.Format("2006-01-02"))
+	} else if c.QueryWindow.Mode == "rfc3339" {
+		q.Set("period_from", start.UTC().Format(time.RFC3339))
+		q.Set("period_to", end.UTC().Format(time.RFC3339))
 	} else if c.QueryWindow.Mode == "local_date" {
 		q.Set("start", start.Format("2006-01-02"))
 		q.Set("end", end.Format("2006-01-02"))
@@ -214,7 +217,7 @@ func fetchSeries(ctx context.Context, c energyConfig, client *http.Client, now t
 func checkGuards(doc any, guards []responseGuard) error {
 	for _, g := range guards {
 		v, ok := lookup(doc, g.Path)
-		if !ok || v == nil {
+		if !ok || (v == nil && strings.TrimSpace(string(g.Equals)) != "null") {
 			return errors.New("response guard missing")
 		}
 		if g.Contains != "" {

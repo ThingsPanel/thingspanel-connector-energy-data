@@ -202,7 +202,7 @@ func fetch(ctx context.Context, client *http.Client, c energyConfig, u *url.URL,
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.UseNumber()
 	var doc any
-	if c.TempoContract != nil || (c.ProviderID == "forecast-solar" && c.RecordMode == "timestamp_map") {
+	if c.TempoContract != nil || c.ProviderID == "octopus" || (c.ProviderID == "forecast-solar" && c.RecordMode == "timestamp_map") {
 		doc, err = decodeTempoUniqueJSON(dec, 0)
 	} else {
 		err = dec.Decode(&doc)
