@@ -32,7 +32,11 @@ The 1.0.4 guide covers the single-plane hourly Forecast.Solar power forecast and
 
 ## 配置契约
 
-服务接入点表单的 energy_config 可粘贴 JSON，或传 JSON 对象。源地址必须为 HTTPS（字面 loopback HTTP 仅限本机 mock），非匿名来源的 credentials 通过独立受控 voucher 字段 auth_type、auth_username、auth_password、auth_token、auth_header_name 提供，不嵌入模板/URL。配置样例：examples/tariff.json；examples/ 中的电价、碳强度和太阳能数据均为本机虚构示例，不能用于真实供应商或实际计费。
+服务接入点表单的 energy_config 可粘贴 JSON，或传 JSON 对象。源地址必须为 HTTPS（字面 loopback HTTP 仅限本机 mock）。配置样例：examples/tariff.json；examples/ 中的电价、碳强度和太阳能数据均为本机虚构示例，不能用于真实供应商或实际计费。
+
+**凭据说明（ThingsPanel 1.4.10 / energy-data 1.0.4）：** 已验收的配置均通过匿名方式访问上游。普通接入凭证的独立认证字段（auth_type、auth_username、auth_password、auth_token、auth_header_name）并不等同于安全密钥存储，请勿在其中填入真实供应商密钥或密码，也不要将密钥写入模板/URL。需认证的数据源应在安全存储和授权运行时交付方案经过独立验证后再评估。
+
+**Credential guidance (ThingsPanel 1.4.10 / energy-data 1.0.4):** The validated profiles use anonymous upstream requests. Separate authentication fields in an ordinary service voucher are not a secret store. Do not enter real supplier keys or passwords there or embed secrets in templates or URLs. Evaluate credentialed sources only after secure storage and authorized runtime delivery have been verified.
 
 - source_id：同租户/站点内稳定且每个数据源唯一的标识，避免站点/区域/时间序列用途冲突；provider_id 为来源标识。接入标识和 URL 路径不变时，凭据或倍率等更新不改变发现设备标识。发现只返回 remote_id 和设备名，不返回源配置/密钥。
 - endpoint：来源授权的只读 GET JSON API；不支持 POST、URI 带密钥、跨站跳转。运营方配置 ENERGY_DATA_ALLOWED_CIDRS 限制已授权目标网络，禁止 universal /0、链路本地地址。未设平台的本地模式仅默认回环；托管模式必须显式配置。不要使用不可信端点。
