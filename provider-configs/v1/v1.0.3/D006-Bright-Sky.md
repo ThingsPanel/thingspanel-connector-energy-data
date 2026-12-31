@@ -1,6 +1,6 @@
 # D006 德国 DWD 温度预报 via Bright Sky / DWD temperature forecasts via Bright Sky
 
-**使用范围 / Scope:** ThingsPanel energy-data 1.0.3 提案；版本仅在官方签名目录提供后安装。 Version proposed; install only when available in the signed catalog.
+**使用范围 / Scope:** ThingsPanel energy-data 1.0.3；仅在官方签名目录实际提供该版本时部署。 Version 1.0.3; deploy only when available in the official signed catalog.
 
 ## 中文
 
@@ -12,7 +12,7 @@
 - 3600 秒刷新，同来源组 brightsky-dwd 请求间隔至少 60 秒。不得为获取更高频率而缩短；集中接入、缓存，统一管理共用 IP 配额，尊重供应商当前条款和退避。正常平台配置明确的批准网络 CIDR，不关闭 TLS 验证。
 - 展示温度当前有效区间、下一区间、来源/许可、receipt 时间和缺口。series_type=forecast、metric=temperature、unit=C。fetched_at/observed_at 是接收时间，不是预报发布时间或测量时间；不能用于账单、实况气象保证或自动控制。
 
-柏林示例基线已通过 ThingsPanel 1.4.10 合成 HTTPS 接入、发现、绑定、当前/历史、在线与解绑检查。未验证真实供应商结果或中断恢复；版本制品以正式验收和签名目录为准。
+柏林示例基线已通过 ThingsPanel 1.4.10 合成 HTTPS 接入、发现、绑定、当前/历史、在线与解绑检查。未验证真实供应商结果或中断恢复；适用版本以官方签名目录实际提供的制品为准。
 
 ## English
 
@@ -24,4 +24,4 @@ Use the Berlin example's hourly outdoor temperature forecast (°C) for energy pl
 - Poll every 3600 seconds with a shared brightsky-dwd gap of at least 60 seconds; do not accelerate requests. Centralize ingestion, caching and egress-IP quota management; honor current provider terms and backoff. Use the administrator-approved target CIDRs and retain TLS verification.
 - Show current/next validity periods, receipt time, gaps and provenance. series_type=forecast, metric=temperature and unit=C. fetched_at/observed_at are receipt times, not forecast issue or physical observation times. The output is not for invoices, actual weather guarantees or automatic control.
 
-The Berlin baseline passed ThingsPanel 1.4.10 synthetic HTTPS connection, discovery, binding, current/history, online and unbind checks. Live-provider results and outage recovery have not been verified; release artifact acceptance and the signed catalog determine availability.
+The Berlin baseline passed ThingsPanel 1.4.10 synthetic HTTPS connection, discovery, binding, current/history, online and unbind checks. Live-provider results and outage recovery have not been verified; availability is governed by the actual artifact in the official signed catalog.

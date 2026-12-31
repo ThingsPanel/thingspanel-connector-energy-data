@@ -1,6 +1,6 @@
 # D014 Energy-Charts / SMARD 日前市场电价 / Day-ahead market prices
 
-**使用范围 / Scope:** ThingsPanel energy-data 1.0.3 提案；待正式签名安装目录实际提供后部署。 Proposed version; deploy only once actually available in the signed catalog.
+**使用范围 / Scope:** ThingsPanel energy-data 1.0.3；仅在官方签名安装目录实际提供该版本时部署。 Version 1.0.3; deploy only when actually available in the official signed catalog.
 
 ## 中文
 
@@ -42,6 +42,6 @@ Provides day-ahead wholesale market price references for European campus EMS, ch
 | SE4 | Europe/Stockholm | [D014/SE4](api-examples/D014-SE4.compact.voucher.json) | 配置与解析 / configuration and parser |
 | SI | Europe/Ljubljana | [D014/SI](api-examples/D014-SI.compact.voucher.json) | 配置与解析 / configuration and parser |
 
-上述 15 个市场之外的区域（包括历史 DE-AT-LU）不纳入。DE-LU 的明确正/负许可情况及接入、发现、绑定、当前/历史、在线和解绑在 ThingsPanel 1.4.10 合成 HTTPS 环境中独立验证；其余 14 区为配置和解析回归，不代表各区域实际供应商测试。拟发布整合版本以正式制品验收和签名目录为准。
+上述 15 个市场之外的区域（包括历史 DE-AT-LU）不纳入。DE-LU 的明确正/负许可情况及接入、发现、绑定、当前/历史、在线和解绑在 ThingsPanel 1.4.10 合成 HTTPS 环境中独立验证；其余 14 区为配置和解析回归，不代表各区域实际供应商测试。适用版本以官方签名目录实际提供的制品为准。
 
-Zones outside these 15, including the historical DE-AT-LU, are excluded. DE-LU was independently verified in ThingsPanel 1.4.10 using a synthetic HTTPS source for the positive/negative license cases and connection, discovery, binding, current/history, online and unbind. The other 14 zones have configuration and parser regression coverage, not live-provider acceptance. Installation depends on final artifact acceptance and the signed catalog.
+Zones outside these 15, including the historical DE-AT-LU, are excluded. DE-LU was independently verified in ThingsPanel 1.4.10 using a synthetic HTTPS source for the positive/negative license cases and connection, discovery, binding, current/history, online and unbind. The other 14 zones have configuration and parser regression coverage, not live-provider acceptance. Installation depends on availability of the actual artifact in the official signed catalog.
