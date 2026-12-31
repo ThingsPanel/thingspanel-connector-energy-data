@@ -14,7 +14,7 @@ import (
 
 func solarVoucher(t *testing.T) map[string]any {
 	t.Helper()
-	raw, e := os.ReadFile("provider-configs/review/D025-forecast-solar-synthetic.candidate.json")
+	raw, e := os.ReadFile("provider-configs/review/D025-forecast-solar-public-utc.candidate.json")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -66,6 +66,13 @@ func TestD025StrictPublicOnly(t *testing.T) {
 		{"metric", "energy"}, {"series_type", "actual"}, {"input_unit", "kW"}, {"duration_seconds", 1800}, {"source_id", "other"}, {"lock_auth", false}, {"region", "GB"},
 		{"rate_group", "other"}, {"min_request_gap_seconds", 309}, {"interval_seconds", 300}, {"root_guards", []any{}}, {"data_license", "CC BY"}, {"data_source_url", "https://evil.example"},
 		{"endpoint", "https://api.forecast.solar/estimate/51.5/-0.1/30/0/2?time=utc&full=1&resolution=15"},
+		{"endpoint", "https://api.forecast.solar/estimate/51.5/-0.1/30/0/2?time=utc&full=1&resolution=60"},
+		{"endpoint", "https://api.forecast.solar/key/estimate/51.5/-0.1/30/0/2?time=utc"},
+		{"endpoint", "https://api.forecast.solar/estimate/51.5/-0.1/30/0/2/30/0/2?time=utc"},
+		{"endpoint", "https://api.forecast.solar:443/estimate/51.5/-0.1/30/0/2?time=utc"},
+		{"endpoint", "https://api.forecast.solar/estimate/51.5/-0.1/30/0/2?time=utc&time=utc"},
+		{"endpoint", "https://api.forecast.solar/estimate/51.5/-0.1/30/0/2?time=utc&x=1"},
+		{"endpoint", "https://api.forecast.solar/estimate/91/-0.1/30/0/2?time=utc"},
 		{"endpoint", "https://api.forecast.solar/key/estimate/51.5/-0.1/30/0/2?time=utc&full=1&resolution=60"},
 		{"endpoint", "https://api.forecast.solar/estimate/51.5/-0.1/30/0/2/30/0/2?time=utc&full=1&resolution=60"},
 		{"endpoint", "https://api.forecast.solar:443/estimate/51.5/-0.1/30/0/2?time=utc&full=1&resolution=60"},

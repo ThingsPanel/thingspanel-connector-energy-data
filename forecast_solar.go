@@ -21,7 +21,7 @@ var solarDecimal = regexp.MustCompile("^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$")
 
 func validateForecastSolar(c energyConfig, u *url.URL) error {
 	fail := errors.New("Forecast.Solar requires the reviewed public single-plane UTC end-key profile")
-	if u == nil || u.Scheme != "https" || u.Host != "api.forecast.solar" || u.User != nil || u.RawPath != "" || u.Fragment != "" || u.ForceQuery || u.RawQuery != "time=utc&full=1&resolution=60" {
+	if u == nil || u.Scheme != "https" || u.Host != "api.forecast.solar" || u.User != nil || u.RawPath != "" || u.Fragment != "" || u.ForceQuery || u.RawQuery != "time=utc" {
 		return fail
 	}
 	p := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
