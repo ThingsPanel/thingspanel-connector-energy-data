@@ -75,19 +75,18 @@ def wait(kind,label,fn,seconds=190):
         time.sleep(5)
     raise RuntimeError('reviewed stock acceptance gate failed: '+kind+' '+label)
 
-def get_schema_field(x):
-    if isinstance(x,str) and x.lstrip().startswith(('{','[')):
-        try:return get_schema_field(json.loads(x))
-        except ValueError:return None
-    if isinstance(x,dict):
-        props=x.get('properties',{})
-        obj=props.get('energy_config') if isinstance(props,dict) else None
-        if isinstance(obj,dict):return obj
-        for y in x.values():
-            if z:=get_schema_field(y):return z
-    if isinstance(x,list):
-        for y in x:
-            if z:=get_schema_field(y):return z
+def validate_legacy_svcr_form(form):
+    # CE v1.4.9 GetVoucherForm requests SDK form_type=SVCR, yielding
+    # a flat legacy form-element array, not the direct JSON Schema route.
+    if not isinstance(form,list):return False
+    fields=[field for field in form if isinstance(field,dict) and field.get('dataKey')=='energy_config']
+    if len(fields)!=1:return False
+    field=fields[0]
+    rule=field.get('validate')
+    placeholder=field.get('placeholder')
+    return (field.get('type')=='input' and isinstance(rule,dict) and
+            rule.get('type')=='string' and rule.get('required') is True and
+            isinstance(placeholder,str) and 'D014/DE-LU' in placeholder)
 
 def bind():
     check_dns()
@@ -95,10 +94,9 @@ def bind():
     plugin=api('GET','/api/v1/service/plugin/info',tenant,query={'service_identifier':'energy-data'})
     assert isinstance(plugin,dict) and plugin.get('id')
     form=api('GET','/api/v1/service/access/voucher/form',tenant,query={'service_plugin_id':plugin['id']})
-    # Native service form's string field, not a hidden object or truncated field.
-    if isinstance(form,str):form=json.loads(form)
-    field=get_schema_field(form)
-    assert field and field.get('type')=='string' and 'D014/DE-LU' in field.get('description','')
+    # Stock CE returns the legacy input element, not the modern textarea
+    # UISchema. Preserve the user's string value without any truncation.
+    assert validate_legacy_svcr_form(form)
     assert len(make_voucher('DE-LU').encode())==143
     print('PASS reviewed compact FormConfig',flush=True)
     state={'started':int(time.time()),'profiles':{}}

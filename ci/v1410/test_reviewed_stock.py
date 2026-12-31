@@ -22,10 +22,13 @@ class TestReview(unittest.TestCase):
         self.assertNotEqual(s.make_voucher('DE-LU',True),s.make_voucher('DE-LU'))
         self.assertEqual(s.number_for('DK1'),'energy-3fb12b3655a2dc8df5121198')
         self.assertEqual(s.number_for('DK2'),'energy-ba2a8127807391660db99cce')
-    def test_form_wrapper(self):
-        prop={'type':'string','description':'D014/DE-LU'}
-        obj={'schema':json.dumps({'properties':{'energy_config':prop}})}
-        self.assertEqual(s.get_schema_field(obj),prop)
+    def test_form_legacy_svcr_dialect(self):
+        prop={'dataKey':'energy_config','type':'input','placeholder':'D014/DE-LU', 'validate':{'type':'string','required':True}}
+        self.assertTrue(s.validate_legacy_svcr_form([prop]))
+        self.assertFalse(s.validate_legacy_svcr_form([prop,prop]))
+        self.assertFalse(s.validate_legacy_svcr_form({'properties':{'energy_config':{'type':'string','description':'D014/DE-LU'}}}))
+        for bad in ({**prop,'type':'select'},{**prop,'placeholder':'wrong'},{**prop,'validate':{'type':'number','required':True}},{**prop,'validate':{'type':'string','required':False}}):
+            self.assertFalse(s.validate_legacy_svcr_form([bad]))
     def test_provenance_and_history_candidate_gate(self):
         from datetime import datetime,timezone
         did='synthetic-id'
