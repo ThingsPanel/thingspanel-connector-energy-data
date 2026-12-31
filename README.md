@@ -12,6 +12,8 @@
 
 [双语数据源使用指南 / Bilingual provider guide](provider-configs/v1/v1.0.3/README.md)：Bright Sky / DWD 柏林小时温度预报、Energy-Charts / SMARD 15 个列明市场日前价格、Energinet 紧凑配置，保留既有 Tempo 及原 13 份配置。仅在官方签名安装目录实际提供 1.0.3 时使用；否则继续使用上方 1.0.2 说明。
 
+[aWATTar 奥地利使用说明 / aWATTar Austria guide](provider-configs/v1/v1.0.3/D003-aWATTar-AT.md)：现有 1.0.3 可选第二 AT 批发电价来源（运营者自用直连，100 次/日公平使用）。
+
 The 1.0.3 guide covers Bright Sky / DWD Berlin hourly temperature forecasts, Energy-Charts / SMARD day-ahead prices for 15 named zones, and compact Energinet selectors while preserving Tempo and the original 13 vouchers. Use it only if version 1.0.3 is actually available from the official signed catalog; otherwise continue using the 1.0.2 guide above.
 
 ## 法国 Tempo 用户合约电价（1.0.2）
