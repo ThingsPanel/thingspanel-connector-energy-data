@@ -1,77 +1,37 @@
 name: P014 isolated ThingsPanel v1.4.10 acceptance
 on:
   workflow_dispatch:
-    inputs:
-      approved_revision:
-        description: 'Required only for packaged candidate mode: root-approved exact current main workflow revision'
-        required: false
-        type: string
-        default: ''
-      raw_package_install_only:
-        description: 'Install and verify original immutable package, no fixture CA or provider bindings'
-        required: false
-        type: boolean
-        default: false
-      candidate_ref:
-        description: 'Optional exact approved P014 AMD64 child immutable digest ref; all three candidate inputs required'
-        required: false
-        type: string
-        default: ''
-      candidate_config:
-        description: 'Verified exact candidate AMD64 config digest'
-        required: false
-        type: string
-        default: ''
-      candidate_app_sha256:
-        description: 'Verified exact AMD64 app SHA256'
-        required: false
-        type: string
-        default: ''
 permissions:
   contents: read
 jobs:
   acceptance:
+    if: github.repository == 'ThingsPanel/thingspanel-connector-energy-data' && github.ref == 'refs/heads/tp819/d012-v102-stock-review' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
-      APPROVED_REVISION: ${{ inputs.approved_revision }}
-      TP819_RAW_PACKAGE_ONLY: ${{ inputs.raw_package_install_only }}
-      TP819_CANDIDATE_REF: ${{ inputs.candidate_ref }}
-      TP819_CANDIDATE_CONFIG: ${{ inputs.candidate_config }}
-      TP819_CANDIDATE_APP_SHA256: ${{ inputs.candidate_app_sha256 }}
+      TP819_CANDIDATE_REF: ghcr.io/thingspanel/thingspanel-connector-energy-data@sha256:37f3503bdf92d8210bcf27a75926bc7d4c1f0ebe1b6b53f4e78df4f0ae388058
+      TP819_CANDIDATE_CONFIG: sha256:499302ca9cdcc801c9ec0c2048f79eba361244a45b7b68c15049c9ce5b88180f
+      TP819_CANDIDATE_APP_SHA256: 02815dc70e65936ffb0fa6bb084bdf08a777203f91bf501e7937395a557072d4
       TP819_PROJECT: tp819-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Guard approved packaged candidate dispatch
-        if: inputs.raw_package_install_only || inputs.candidate_ref != '' || inputs.candidate_config != '' || inputs.candidate_app_sha256 != '' || inputs.approved_revision != ''
-        run: |
-          set -euo pipefail
-          python3 ci/verify-d008-v102-candidate.py --review-guard .
-          [[ "$TP819_CANDIDATE_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-energy-data@sha256:[0-9a-f]{64}$ ]]
-          [[ "$TP819_CANDIDATE_CONFIG" =~ ^sha256:[0-9a-f]{64}$ && "$TP819_CANDIDATE_APP_SHA256" =~ ^[0-9a-f]{64}$ ]]
-      - name: Actual isolated platform acceptance (no publication)
+      - name: D012 isolated exact published binary acceptance
         run: |
           export TP819_LAB_DIR="$RUNNER_TEMP/$TP819_PROJECT/stack"
           export TP819_EVIDENCE="$RUNNER_TEMP/$TP819_PROJECT/evidence"
-          # The official native Linux preparation has a root-only branch which
-          # assigns the private broker mount to UID/GID 1883. Notification
-          # identities must also be owned by root for cap_drop: ALL containers.
-          # Use the disposable runner's root install path, not permissive chmod.
           rc=0
-          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_CANDIDATE_REF=$TP819_CANDIDATE_REF" "TP819_CANDIDATE_CONFIG=$TP819_CANDIDATE_CONFIG" "TP819_CANDIDATE_APP_SHA256=$TP819_CANDIDATE_APP_SHA256" "TP819_RAW_PACKAGE_ONLY=$TP819_RAW_PACKAGE_ONLY" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
-          # Hand only the sanitized artifact and its directories back to runner.
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" "GITHUB_REF=$GITHUB_REF" "GITHUB_EVENT_NAME=$GITHUB_EVENT_NAME" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_CANDIDATE_REF=$TP819_CANDIDATE_REF" "TP819_CANDIDATE_CONFIG=$TP819_CANDIDATE_CONFIG" "TP819_CANDIDATE_APP_SHA256=$TP819_CANDIDATE_APP_SHA256" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run-d012.sh || rc=$?
           if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
             sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"
           fi
           exit "$rc"
-      - name: Sanitized acceptance evidence (even on failure)
+      - name: Sanitized acceptance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: P014-v1410-${{ github.run_id }}-${{ github.run_attempt }}
+          name: D012-v102-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/${{ env.TP819_PROJECT }}/evidence/acceptance.txt
           if-no-files-found: warn
           retention-days: 14

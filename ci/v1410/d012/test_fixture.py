@@ -16,6 +16,8 @@ class D012Fixture(unittest.TestCase):
             self.assertLessEqual(len(packed.encode()),999)
             url=urlsplit(candidate['endpoint'])
             self.assertEqual(url.netloc,'172.31.219.240:18443')
+            self.assertEqual(url.query,urlsplit(original['endpoint']).query)
+            self.assertEqual(url.query,'start=now&startOffset=-PT15M&filter=%7B%22PriceArea%22%3A%5B%22'+kind[-3:].upper()+'%22%5D%7D')
             self.assertEqual(parse_qs(url.query),parse_qs(urlsplit(original['endpoint']).query))
             self.assertEqual(candidate['metric'],'carbon_intensity')
             self.assertEqual(candidate['series_type'],'forecast')

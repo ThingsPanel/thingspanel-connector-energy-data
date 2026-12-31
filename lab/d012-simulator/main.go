@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -16,6 +15,78 @@ type state struct {
 	Phase  string `json:"phase"`
 }
 
+// Exact published query encoding from the two D012 vouchers.
+func query(region string) string {
+	return "start=now&startOffset=-PT15M&filter=%7B%22PriceArea%22%3A%5B%22" + region + "%22%5D%7D"
+}
+
+func handler(dir string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		// No redirects, query flexibility, write operations, credentials or body.
+		var region string
+		var value float64
+		switch r.URL.Path {
+		case "/api/energinet-dk1":
+			region, value = "DK1", 100
+		case "/api/energinet-dk2":
+			region, value = "DK2", 200
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.URL.RawPath != "" || r.URL.ForceQuery || r.URL.RawQuery != query(region) ||
+			r.RequestURI != r.URL.Path+"?"+query(region) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 || len(r.Trailer) != 0 ||
+			(r.Body != nil && r.Body != http.NoBody) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		for key, vals := range r.Header {
+			switch key {
+			case "Accept", "Accept-Encoding", "User-Agent", "Connection":
+				if len(vals) != 1 {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+		}
+		var s state
+		b, e := os.ReadFile(filepath.Join(dir, "state.json"))
+		if e != nil || json.Unmarshal(b, &s) != nil || s.Anchor <= 0 || s.Anchor%300 != 0 ||
+			(s.Phase != "baseline" && s.Phase != "recovery") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if s.Phase == "recovery" {
+			value += 40
+		}
+		a := time.Unix(s.Anchor, 0).UTC()
+		rows := []map[string]any{}
+		for i := 0; i < 6; i++ {
+			n := value
+			if i == 5 {
+				n = 0
+			}
+			rows = append(rows, map[string]any{"Minutes5UTC": a.Add(time.Duration(i) * 5 * time.Minute).Format("2006-01-02T15:04:05"), "PriceArea": region, "CO2Emission": n})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"dataset": "CO2EmisProg", "records": rows, "total": len(rows)})
+	})
+}
 func main() {
 	dir := os.Getenv("P014_FIXTURE_DIR")
 	if dir == "" {
@@ -25,51 +96,6 @@ func main() {
 	if addr == "" {
 		addr = ":18443"
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" {
-			w.WriteHeader(405)
-			return
-		}
-		k := strings.TrimPrefix(r.URL.Path, "/api/")
-		var s state
-		b, e := os.ReadFile(filepath.Join(dir, "state.json"))
-		if e != nil || json.Unmarshal(b, &s) != nil || s.Anchor <= 0 {
-			w.WriteHeader(503)
-			return
-		}
-		switch k {
-		case "energinet-dk1", "energinet-dk2":
-			region := strings.ToUpper(strings.TrimPrefix(k, "energinet-"))
-			q := r.URL.Query()
-			if q.Get("start") != "now" || q.Get("startOffset") != "-PT15M" || q.Get("filter") != "{\"PriceArea\":[\""+region+"\"]}" {
-				w.WriteHeader(400)
-				return
-			}
-			a := time.Unix(s.Anchor, 0).UTC()
-			v := 100.
-			if region == "DK2" {
-				v = 200
-			}
-			if s.Phase == "recovery" {
-				v += 40
-			}
-			rows := []map[string]any{}
-			for i := 0; i < 6; i++ {
-				n := v
-				if i == 5 {
-					n = 0
-				}
-				rows = append(rows, map[string]any{"Minutes5UTC": a.Add(time.Duration(i) * 5 * time.Minute).Format("2006-01-02T15:04:05"), "PriceArea": region, "CO2Emission": n})
-			}
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]any{"dataset": "CO2EmisProg", "records": rows, "total": len(rows)})
-			return
-		default:
-			w.WriteHeader(404)
-		}
-
-	})
-	srv := http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv := http.Server{Addr: addr, Handler: handler(dir), ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(srv.ListenAndServeTLS(filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")))
 }

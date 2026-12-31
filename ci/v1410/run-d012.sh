@@ -4,6 +4,7 @@ umask 077
 # Do not run on a workstation. This job uses a disposable GitHub-hosted runner.
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux && "${RUNNER_ARCH:-}" == X64 ]]
 [[ "$(id -u)" == 0 ]]
+[[ "${GITHUB_REPOSITORY:-}" == ThingsPanel/thingspanel-connector-energy-data && "${GITHUB_REF:-}" == refs/heads/tp819/d012-v102-stock-review && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]
 [[ "$TP819_PROJECT" =~ ^tp819-ci-[0-9]+-[0-9]+$ ]]
 [[ "$TP819_LAB_DIR" == "$RUNNER_TEMP/$TP819_PROJECT/stack" && "$TP819_EVIDENCE" == "$RUNNER_TEMP/$TP819_PROJECT/evidence" ]]
 RAW_ONLY=0
