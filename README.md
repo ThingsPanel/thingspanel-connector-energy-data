@@ -5,6 +5,7 @@
 ## 数据源与使用范围
 
 - [能源服务接入 API 配置](provider-configs/v1/api-examples/README.md)：aWATTar 奥地利市场电价、Energinet DK1/DK2 碳强度预测及 EPEX Predictor 十个区域。适用于 1.0.1 及保留该配置契约的 1.0.2。按各来源许可、接口、归因、区域和用量限制配置，预测数据不等同于实测。
+- [Energinet DK1/DK2 碳强度预测安装与使用](provider-configs/v1/D012-energinet-co2/README.md)：免 API key 的 5 分钟 UTC 预测，CC BY 4.0（保留归因，非实测），适用于正式 1.0.2。
 - [供应商配置参考](provider-configs/v1/README.zh-CN.md) 包含其他接口的技术参考；并非都可直接部署。Energinet 电价的授权、Fingrid 的注册、API key 和接口条件，以及 Energy-Charts 的许可校验与凭证容量必须分别确认，未具备条件不得启用。天气现况和其他专用多源配置不在本版本范围内。
 
 ## 法国 Tempo 用户合约电价（1.0.2）
