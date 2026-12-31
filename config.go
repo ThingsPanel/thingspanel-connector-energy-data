@@ -31,6 +31,7 @@ type queryWindow struct {
 	EndOffsetDays   int    `json:"end_offset_days"`
 }
 type energyConfig struct {
+	RollingFromUTC       bool            `json:"rolling_from_utc,omitempty"`
 	BrightSkyForecast    bool            `json:"brightsky_forecast,omitempty"`
 	TempoContract        *tempoContract  `json:"tempo_contract,omitempty"`
 	LockAuth             bool            `json:"lock_auth,omitempty"`
@@ -306,7 +307,7 @@ func (c *energyConfig) validate() error {
 		c.TimestampMode = "rfc3339"
 	}
 	switch c.TimestampMode {
-	case "rfc3339", "unix", "unix_ms", "local":
+	case "rfc3339", "iso_minute", "unix", "unix_ms", "local":
 	default:
 		return errors.New("unsupported timestamp mode")
 	}
@@ -338,7 +339,7 @@ func (c *energyConfig) validate() error {
 			return errors.New("invalid JSON pointer")
 		}
 	}
-	return nil
+	return validateNESORolling(*c, u)
 }
 func unitConversion(metric, input string) (unit string, scale, offset float64, err error) {
 	fail := errors.New("unsupported or mismatched metric/unit; no implicit currency or CO2 basis conversion")
