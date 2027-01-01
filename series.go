@@ -57,8 +57,15 @@ func timeValue(v any, mode string, loc *time.Location) (time.Time, error) {
 	if !ok {
 		return time.Time{}, invalid
 	}
-	if mode == "rfc3339" {
-		x, e := time.Parse(time.RFC3339Nano, text)
+	if mode == "rfc3339" || mode == "iso_minute" {
+		layout := time.RFC3339Nano
+		if mode == "iso_minute" {
+			layout = "2006-01-02T15:04Z"
+		}
+		x, e := time.Parse(layout, text)
+		if mode == "iso_minute" && x.UTC().Format(layout) != text {
+			return time.Time{}, invalid
+		}
 		if e != nil || x.Year() < 1970 || x.Year() > 2100 {
 			return time.Time{}, invalid
 		}
@@ -153,6 +160,13 @@ func endpointFor(c energyConfig, now time.Time) (*url.URL, error) {
 	u, err := url.Parse(c.Endpoint)
 	if err != nil {
 		return nil, errors.New("invalid endpoint")
+	}
+	if c.RollingFromUTC {
+		if e := validateNESORolling(c, u); e != nil {
+			return nil, e
+		}
+		u.Path = strings.Replace(u.Path, nesoRollingMarker, "/"+now.UTC().Truncate(30*time.Minute).Format("2006-01-02T15:04Z")+"/", 1)
+		return u, nil
 	}
 	if c.QueryWindow == nil {
 		return u, nil
@@ -302,6 +316,9 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 	if len(items) == 0 || len(items) > maxIntervals {
 		return nil, errors.New("series must contain 1..512 interval records")
 	}
+	if c.RollingFromUTC && len(items) > 96 {
+		return nil, errors.New("NESO forecast exceeds 96 half-hour intervals")
+	}
 	if e := reviewedResponse(c, doc, items); e != nil {
 		return nil, e
 	}
@@ -341,6 +358,12 @@ func normalize(c energyConfig, doc any, now time.Time) (*seriesData, error) {
 		}
 		if !from.Before(to) || to.Sub(from) > 7*24*time.Hour {
 			return nil, fmt.Errorf("interval %d invalid duration", i)
+		}
+		if c.RollingFromUTC {
+			anchor := now.UTC().Truncate(30 * time.Minute)
+			if from.Before(anchor) || to.After(anchor.Add(48*time.Hour)) || !from.Equal(from.Truncate(30*time.Minute)) || to.Sub(from) != 30*time.Minute {
+				return nil, fmt.Errorf("interval %d outside NESO half-hour 48h forecast", i)
+			}
 		}
 		if e := reviewedPeriod(c, from, to, now); e != nil {
 			return nil, e
