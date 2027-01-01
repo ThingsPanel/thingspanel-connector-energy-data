@@ -1,21 +1,63 @@
-import unittest,tempfile,subprocess,os
+import unittest,tempfile,subprocess,os,hashlib,json
+from unittest.mock import patch
+import stage_evidence
 from pathlib import Path
-from stage_evidence import labels,scope_membership
+from stage_evidence import labels,scope_membership,STAGES
 from stage_prepare import build,sanitize,CANDIDATE,CANDIDATE_TREE,PARENT,PARENT_TREE,FOLLOWUP_PATHS,WORKFLOW_PARENT,WORKFLOW_TREE,CORRECTION_PATHS
 
 class TestStage(unittest.TestCase):
     def test_labels(self):
-        start='2027/01/01 01:01:10 INFO D033STAGE startup\n'
-        x=labels(start+'2027/01/01 01:01:11 INFO D033STAGE connect-ok\n'
-                 +'2027/01/01 01:01:12 INFO D033STAGE telemetry-puback dummy-secret\n'
-                 +'untrusted D033STAGE status-puback\n')
-        self.assertEqual(x['startup'],'seen')
-        self.assertEqual(x['connect-ok'],'seen')
-        self.assertEqual(x['telemetry-puback'],'not-seen')
-        self.assertEqual(x['status-puback'],'not-seen')
-        self.assertNotIn('dummy-secret',str(x))
-        with self.assertRaises(AssertionError):labels('random log only')
-        self.assertEqual(labels('time=2027-01-01T01:00:00Z level=INFO msg="D033STAGE startup"\n')['startup'],'seen')
+        seen={'startup','connect-ok'}
+        payload=('D033-STAGE-V1\n'+''.join(label+'='+('seen' if label in seen else 'not-seen')+'\n' for label in STAGES)).encode('ascii')
+        out=labels(payload)
+        self.assertEqual(out['connect-ok'],'seen')
+        self.assertEqual(out['telemetry-puback'],'not-seen')
+        for bad in (payload+b'PRIVATE-TOKEN',payload.replace(b'connect-ok=seen',b'connect-ok=seen PRIVATE'),
+                    payload.replace(b'startup=seen',b'startup=not-seen'),
+                    payload.replace(b'connect-ok=seen',b'startup=seen'),
+                    payload.replace(b'\n',b'\r\n'),payload*4,b''):
+            with self.assertRaises(AssertionError):labels(bad)
+    def test_runtime_observer_identity_and_local_only(self):
+        # Mock only Docker boundary; execute exact verifier, private app digest
+        # and stamp lifecycle with synthetic opaque identities.
+        with tempfile.TemporaryDirectory() as d:
+            project='tp819-ci-1-1';root=Path(d)/project/'stack'
+            root.mkdir(parents=True);(root.parent/'private').mkdir()
+            cid='a'*64;image='sha256:'+'b'*64;app=b'synthetic-app'
+            digest=hashlib.sha256(app).hexdigest()
+            info={'Id':cid,'Image':image,'Running':True,'User':'65534:65534',
+                  'PublishAllPorts':False,'PortBindings':{},'NetworkMode':project+'_thingspanel_network','ReadonlyRootfs':True,'LogType':'none'}
+            env={'TP819_PROJECT':project,'TP819_LAB_DIR':str(root),'TP819_D033_IMAGE':image,'TP819_D033_APP_SHA':digest}
+            seen={'startup','connect-ok'}
+            raw=('D033-STAGE-V1\n'+''.join(x+'='+('seen' if x in seen else 'not-seen')+'\n' for x in STAGES)).encode('ascii')
+            def command(*args):
+                if args[1]=='exec':
+                    self.assertEqual(args,('docker','exec','tp-agent-'+project,'cat','/run/agent/state/state.json.activation'))
+                    return json.dumps({'instances':{'energy-data':{'container_id':cid}}})
+                if args[1]=='inspect':
+                    self.assertEqual(args[:3],('docker','inspect','--format'));self.assertEqual(args[-1],cid)
+                    self.assertNotIn('Config.Env',args[3]);return json.dumps(info)
+                if args[1]=='cp':
+                    self.assertEqual(args[2],cid+':/app');Path(args[3]).write_bytes(app);return ''
+                raise AssertionError('unexpected command')
+            previous=Path.cwd()
+            try:
+                os.chdir(root)
+                with patch.dict(os.environ,env,clear=False),patch.object(stage_evidence,'call',side_effect=command),patch.object(stage_evidence.subprocess,'check_output',return_value=raw) as wget:
+                    self.assertEqual(stage_evidence.runtime(True)['startup'],'seen')
+                    self.assertEqual(stage_evidence.runtime(False)['connect-ok'],'seen')
+                    self.assertEqual(wget.call_args.args[0],['docker','exec',cid,'/bin/busybox','wget','-q','-T','3','-Y','off','-O','-','http://127.0.0.1:18763/d033-stage-v1'])
+                    self.assertEqual(wget.call_args.kwargs['timeout'],8)
+                    wget.reset_mock()
+                    for key,value in [('PublishAllPorts',True),('PortBindings',{'18763/tcp':[{}]}),('NetworkMode','host'),('LogType','json-file')]:
+                        old=info[key];info[key]=value
+                        with self.assertRaises(AssertionError):stage_evidence.runtime(False)
+                        info[key]=old
+                    (root.parent/'private'/'d033-stage-runtime-id').write_text('c'*64)
+                    with self.assertRaises(AssertionError):stage_evidence.runtime(False)
+                    self.assertFalse(wget.called)
+            finally:os.chdir(previous)
+
     def test_scope(self):
         a=[{'principal':{'device_id':'community-backend'},'allowed_device_ids':['own']},
            {'principal':{'device_id':'community-protocols'},'allowed_device_ids':['other']}]

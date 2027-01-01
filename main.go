@@ -40,7 +40,12 @@ func main() {
 		}
 		return
 	}
-	slog.Info("D033STAGE startup") // disposable diagnostic build only
+	// Local diagnostic build only; do not modify the stock Agent or its log policy.
+	_, diagnostic, diagnosticErr := startD033Diagnostic(&d033DiagnosticState, d033DiagnosticPort)
+	if diagnosticErr != nil {
+		os.Exit(1) // preflight cannot observe this diagnostic build
+	}
+	defer diagnostic.Close()
 	h := newHandler(info)
 	h.allowedCIDRs = allowed
 	server := sdk.NewServer(info, h)

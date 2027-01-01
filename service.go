@@ -689,6 +689,6 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 // Diagnostic build only. Static labels, no payloads or identities.
 func d033Stage(c energyConfig, label string) {
 	if c.RollingFromUTC && c.ProviderID == "neso" && c.SourceID == "neso-gb-national" {
-		slog.Info("D033STAGE " + label)
+		d033DiagnosticState.mark(label)
 	}
 }

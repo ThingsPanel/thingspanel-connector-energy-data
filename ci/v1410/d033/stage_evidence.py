@@ -1,5 +1,5 @@
 """Disposable stock runner observer. No raw IDs, logs, payload or tokens emitted."""
-import json, re, os, subprocess, sys
+import hashlib, json, re, os, subprocess, sys, tempfile
 from pathlib import Path
 
 STAGES=('startup','sample-mapped','sample-unavailable','publish-enter',
@@ -7,13 +7,18 @@ STAGES=('startup','sample-mapped','sample-unavailable','publish-enter',
         'connect-not-authorized','connect-failed','connect-ok','telemetry-send',
         'telemetry-uncertain','telemetry-puback','status-send','status-uncertain','status-puback')
 
-def labels(log):
-    # Go's default slog prints msg="D033STAGE fixed-label". No other
-    # fields are needed. Reject substring/payload matches and extra suffixes.
-    seen=set(re.findall(r'^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d\s+INFO\s+D033STAGE ([a-z-]+)$|^time=\S+ level=INFO msg="D033STAGE ([a-z-]+)"$',log,re.M))
-    seen={a or b for a,b in seen}
-    assert 'startup' in seen, 'unverified observation'
-    return {s:'seen' if s in seen else 'not-seen' for s in STAGES}
+def labels(raw):
+    # Exact versioned snapshot, finite labels, strict order and values.
+    # No free-form strings, duplicate keys or payload-bearing fields.
+    assert isinstance(raw,bytes) and 0<len(raw)<=1024 and raw.endswith(b'\n')
+    lines=raw.decode('ascii').split('\n')
+    assert len(lines)==len(STAGES)+2 and lines[0]=='D033-STAGE-V1' and lines[-1]==''
+    out={}
+    for label,line in zip(STAGES,lines[1:-1]):
+        assert line in (label+'=seen',label+'=not-seen')
+        out[label]=line.split('=',1)[1]
+    assert out['startup']=='seen'
+    return out
 
 def scope_membership(services,did):
     out={}
@@ -33,11 +38,39 @@ def epoch(service):
     assert state['Running'] and isinstance(state['StartedAt'],str)
     return [cid,state['StartedAt']]
 
-def runtime():
-    row=json.loads(call('docker','exec','tp-agent-'+os.environ['TP819_PROJECT'],'cat','/run/agent/state/state.json.activation'))['instances']['energy-data']
+def runtime(preflight=False):
+    root=Path(os.environ['TP819_LAB_DIR']).resolve()
+    assert root==Path.cwd().resolve()
+    project=os.environ['TP819_PROJECT']
+    assert re.fullmatch(r'tp819-ci-[0-9]+-[0-9]+',project) and root.parent.name==project
+    expected_image=os.environ['TP819_D033_IMAGE'];expected_app=os.environ['TP819_D033_APP_SHA']
+    assert re.fullmatch(r'sha256:[a-f0-9]{64}',expected_image) and re.fullmatch(r'[a-f0-9]{64}',expected_app)
+    row=json.loads(call('docker','exec','tp-agent-'+project,'cat','/run/agent/state/state.json.activation'))['instances']['energy-data']
     cid=row['container_id'];assert re.fullmatch('[a-f0-9]{64}',cid)
-    # Use full lifetime, not a tail that can omit startup and first send.
-    return labels(subprocess.check_output(['docker','logs',cid],stderr=subprocess.STDOUT,text=True,timeout=20))
+    # Project only required fields; never retrieve Config.Env or full inspect.
+    fmt='{"Id":{{json .Id}},"Image":{{json .Image}},"Running":{{json .State.Running}},"PublishAllPorts":{{json .HostConfig.PublishAllPorts}},"PortBindings":{{json .HostConfig.PortBindings}},"NetworkMode":{{json .HostConfig.NetworkMode}},"User":{{json .Config.User}},"ReadonlyRootfs":{{json .HostConfig.ReadonlyRootfs}},"LogType":{{json .HostConfig.LogConfig.Type}}}'
+    actual=json.loads(call('docker','inspect','--format',fmt,cid))
+    assert actual['Id']==cid and actual['Image']==expected_image and actual['Running'] is True
+    assert actual['PublishAllPorts'] is False and actual['PortBindings'] in (None,{})
+    assert actual['NetworkMode']==project+'_thingspanel_network'
+    assert actual['User']=='65534:65534' and actual['ReadonlyRootfs'] is True
+    # Stock logger stays off. Do not inspect or change daemon configuration.
+    assert actual['LogType']=='none'
+    private=root.parent/'private'
+    with tempfile.TemporaryDirectory(dir=private) as tmp:
+        f=Path(tmp)/'app'
+        call('docker','cp',cid+':/app',str(f))
+        assert hashlib.sha256(f.read_bytes()).hexdigest()==expected_app
+    stamp=private/'d033-stage-runtime-id'
+    if not preflight:assert stamp.read_text()==cid
+    # Query inside the same exact container network namespace; no host
+    # port, no external address, no application-provided URL or input.
+    raw=subprocess.check_output(['docker','exec',cid,'/bin/busybox','wget','-q','-T','3','-Y','off','-O','-','http://127.0.0.1:18763/d033-stage-v1'],stderr=subprocess.DEVNULL,timeout=8)
+    result=labels(raw)
+    if preflight:
+        fd=os.open(stamp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,'w') as f:f.write(cid)
+    return result
 
 def scope(phase,did):
     root=Path(os.environ['TP819_LAB_DIR']).resolve()
@@ -67,7 +100,7 @@ def emit_scope(phase,did):
 
 def emit_runtime(require=False):
     try:
-        for key,value in runtime().items():print('STAGE D033 runtime',key+'='+value,flush=True)
+        for key,value in runtime(require).items():print('STAGE D033 runtime',key+'='+value,flush=True)
     except Exception:
         print('STAGE D033 runtime observer=unavailable',flush=True)
         if require:raise RuntimeError('diagnostic startup observation unavailable') from None
