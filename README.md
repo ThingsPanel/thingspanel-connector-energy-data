@@ -24,6 +24,12 @@ The 1.0.3 guide covers Bright Sky / DWD Berlin hourly temperature forecasts, Ene
 
 The 1.0.4 guide covers the single-plane hourly Forecast.Solar power forecast and the exact Octopus Agile GB-C public import rate profile, preserving the existing 1.0.3 data sources. Use only when 1.0.4 is actually listed in the official signed catalog; otherwise continue using the 1.0.3 guide above.
 
+## 1.0.5 使用说明 / Version 1.0.5 guide
+
+[大不列颠电网碳强度预测 / Great Britain grid carbon-intensity forecast](provider-configs/v1/v1.0.5/README.md)：增加 NESO 大不列颠全国、区域 ID 13 和外向邮编 RG41 三份匿名直连接入配置；为预测而非实测。使用前运营者须阅读并接受当前官方 API 条款及数据许可，保留来源归因，仅自托管直连，不转售 API 或访问权限。原 1.0.4 及既有配置保留；仅在正式签名目录实际提供 1.0.5 时使用。
+
+Adds three direct anonymous NESO forecast profiles for Great Britain national, region ID 13 and outward postcode RG41. Forecasts are not actual measurements. Operators must read and accept current official API terms and data license, retain attribution, use direct self-hosted access and not resell API access. Existing 1.0.4 and earlier configurations remain unchanged. Use only when 1.0.5 is available in the official signed catalog.
+
 ## 法国 Tempo 用户合约电价（1.0.2）
 
 将独立第三方公开确认的蓝、白、红日历颜色与运营者自有六档含税峰谷合同费率（EUR/kWh TTC）组合为有效时间区间。用户自行填写各档费率及合同生效、截止时间；处理 Paris 当地 06:00/22:00 时段和夏令时，不生成未确认或合同有效期外的价格。颜色数据来源为 [calendrier-tempo.fr](https://www.calendrier-tempo.fr/api-tempo)，按 CC BY 4.0 保留归因及转换说明。它不是 EDF 官方价格接口，结果不代替供应商账单。

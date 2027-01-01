@@ -31,3 +31,13 @@ The independently relayed color calendar's CC BY4.0 terms and operator
 contract rates are separate: no supplier tariff price table, EDF/RTE brand,
 external API rights, user contract data redistribution or paid access is licensed
 or granted here. No production deployment, version or marketplace status implied.
+
+The D033-only addition (the ThingsPanel-owned first-party NESO rolling
+forecast normalization, exact profile configuration, bounded pre-send
+retry, synthetic tests and associated documentation) is within the same
+expressly authorized free-base Apache-2.0 scope. This note covers only
+original first-party work and does not change the existing SDK grant,
+dependencies or any third-party terms. NESO data and API/access rights
+remain subject to the respective CC BY 4.0 data license and current
+operator API terms; no supplier branding, API resale/access sublicensing,
+external data, or other supplier rights are licensed by ThingsPanel.
