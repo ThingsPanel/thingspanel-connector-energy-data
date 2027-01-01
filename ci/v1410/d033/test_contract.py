@@ -139,7 +139,7 @@ class Contract(unittest.TestCase):
         self.assertIn('mqtt-stage=not-instrumented',script)
         self.assertIn("git status --porcelain",script)
         self.assertNotIn('docker pull --platform linux/amd64 "$TP819_CANDIDATE_REF"',script)
-        workflow=(root/'.github/workflows/acceptance-v1410.yml').read_text()
+        workflow=subprocess.check_output(['git','show','bab9cc1ba2e443a3818d1aa4e31aa797e68d4836:.github/workflows/acceptance-v1410.yml'],cwd=root,text=True)
         self.assertIn('TP819_D033_KIND: national',workflow)
         self.assertIn('refs/heads/tp819/p014-d033-v104-national-smoke',workflow)
         self.assertIn('ubuntu-24.04',workflow)

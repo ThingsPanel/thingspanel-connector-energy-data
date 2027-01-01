@@ -1,7 +1,7 @@
-import unittest,tempfile,subprocess
+import unittest,tempfile,subprocess,os
 from pathlib import Path
 from stage_evidence import labels,scope_membership
-from stage_prepare import build
+from stage_prepare import build,sanitize,CANDIDATE,CANDIDATE_TREE,PARENT,FOLLOWUP_PATHS
 
 class TestStage(unittest.TestCase):
     def test_labels(self):
@@ -24,9 +24,61 @@ class TestStage(unittest.TestCase):
     def test_generator(self):
         script=build(Path(__file__).resolve().parents[3])
         self.assertIn('diagnostic-logging-preflight',script)
-        self.assertIn('git -C "$REPO" show "$GITHUB_SHA:$f"',script)
+        self.assertIn('git -C "$REPO" show "'+CANDIDATE+':$f"',script)
+        self.assertNotIn('show "$GITHUB_SHA:$f"',script)
+        self.assertIn(CANDIDATE_TREE,script)
+        self.assertIn(PARENT,script)
+        self.assertIn('refs/heads/tp819/p014-d033-v104-stage-review',script)
+        self.assertNotIn('refs/heads/tp819/p014-d033-v104-national-smoke',script)
+        self.assertTrue(all(p in script for p in FOLLOWUP_PATHS))
+        self.assertLess(script.index('stage_evidence.py" preflight'),script.index('STAGE=actual-d033-bind'))
+        self.assertNotIn('|mqtt-stage=not-instrumented|',script)
         self.assertEqual(script.count('STAGE=actual-d033-bind'),1)
         self.assertNotIn('docker push',script)
         with tempfile.TemporaryDirectory() as d:
             f=Path(d)/'stage.sh';f.write_text(script);subprocess.run(['bash','-n',str(f)],check=True)
+    def test_branch_guard_executable(self):
+        script=build(Path(__file__).resolve().parents[3])
+        line=next(x for x in script.splitlines() if x.startswith('[[ "${GITHUB_REPOSITORY:-}"'))
+        env=dict(os.environ,GITHUB_REPOSITORY='ThingsPanel/thingspanel-connector-energy-data',
+                 GITHUB_REF='refs/heads/tp819/p014-d033-v104-stage-review',
+                 RUNNER_ENVIRONMENT='github-hosted',GITHUB_EVENT_NAME='workflow_dispatch')
+        self.assertEqual(subprocess.run(['bash','-c',line],env=env).returncode,0)
+        for key,val in [('GITHUB_REPOSITORY','foreign/repo'),
+                        ('GITHUB_REF','refs/heads/main'),
+                        ('RUNNER_ENVIRONMENT','self-hosted'),
+                        ('GITHUB_EVENT_NAME','push')]:
+            self.assertNotEqual(subprocess.run(['bash','-c',line],env=dict(env,**{key:val})).returncode,0)
+    def test_final_receipt_strict_allowlist(self):
+        good=['STAGE D033 runtime startup=seen',
+              'STAGE D033 before protocol=absent',
+              'STAGE D033 after broker-owner-epoch=changed',
+              'STAGE D033 runtime telemetry-puback=seen',
+              'DIAG D033 national stock-current=no-matched-rows',
+              'FAIL actual-d033-readback exit=1 (private logs withheld; no later acceptance gates claimed)']
+        bad=['STAGE D033 runtime startup=seen PRIVATE-TOKEN',
+             'STAGE D033 runtime startup=seen\tPRIVATE-TOKEN',
+             'STAGE D033 after mount=PRIVATE-TOKEN',
+             'STAGE D033 after device-id=private',
+             'DIAG D033 national mqtt-stage=not-instrumented',
+             'PRIVATE-TOKEN',
+             'FAIL PRIVATE-TOKEN exit=1 (private logs withheld; no later acceptance gates claimed)']
+        self.assertEqual(sanitize('\n'.join(good+bad)), '\n'.join(good))
+    def test_workflow_gates(self):
+        w=(Path(__file__).resolve().parents[3]/'.github/workflows/acceptance-v1410.yml').read_text()
+        for gate in ('workflow_dispatch:', 'github.event.repository.private == false',
+                     'github.event.inputs.approved_revision == github.sha',
+                     'refs/heads/tp819/p014-d033-v104-stage-review',
+                     'ubuntu-24.04','RUNNER_ENVIRONMENT','github-hosted',
+                     'permissions:\n  contents: read','persist-credentials: false',
+                     CANDIDATE,CANDIDATE_TREE,'git diff --name-only HEAD^ HEAD',
+                     'sudo env -i','>"$console/run.log" 2>&1',
+                     '--sanitize "$TP819_EVIDENCE/acceptance.txt"',
+                     '-stage-evidence/acceptance.txt',"trap 'rm -rf -- \"$console\"' EXIT"):
+            self.assertIn(gate,w)
+        for denied in ('pull_request:', 'push:', 'schedule:', 'self-hosted', 'secrets.',
+                       'docker push','contents: write','packages: write','cat "$console/run.log"'):
+            self.assertNotIn(denied,w)
+        self.assertEqual(w.count('actions/upload-artifact@'),1)
+        self.assertEqual(w.count('actions/checkout@'),1)
 if __name__=='__main__':unittest.main()

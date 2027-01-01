@@ -1,19 +1,19 @@
-name: P014 isolated D033 v1.0.4-base national stock source review (test-only)
+name: P014 D033 national fixed-stage diagnostic (test-only)
 on:
   workflow_dispatch:
     inputs:
       approved_revision:
-        description: 'Root-reviewed exact test-only branch commit (required)'
+        description: 'Root-reviewed exact stage diagnostic branch commit (required)'
         required: true
         type: string
 permissions:
   contents: read
 concurrency:
-  group: tp819-p014-d033-v104-national-review
+  group: tp819-p014-d033-v104-stage-review
   cancel-in-progress: false
 jobs:
   acceptance:
-    if: github.repository == 'ThingsPanel/thingspanel-connector-energy-data' && github.ref == 'refs/heads/tp819/p014-d033-v104-national-smoke' && github.event.inputs.approved_revision == github.sha
+    if: github.event.repository.private == false && github.repository == 'ThingsPanel/thingspanel-connector-energy-data' && github.ref == 'refs/heads/tp819/p014-d033-v104-stage-review' && github.event.inputs.approved_revision == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -29,33 +29,53 @@ jobs:
         with:
           go-version: '1.22.x'
           cache: false
-      - name: Verify test-only lane and generate isolated source script
+      - name: Verify exact diagnostic ancestry and generate isolated script
         env:
           REVIEWED_SHA: ${{ github.event.inputs.approved_revision }}
         run: |
           set -euo pipefail
-          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_REPOSITORY" == ThingsPanel/thingspanel-connector-energy-data && "$GITHUB_REF" == refs/heads/tp819/p014-d033-v104-stage-review ]]
           [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git rev-parse HEAD^)" == b75839d03deb3d5b4d7d506ec7720eb7aae1977c && "$(git rev-parse HEAD^1^{tree})" == 51e66d96065d3365d51d90d30259e5b938dd4cc4 && "$(git rev-parse HEAD^^)" == 971769fbe3b1ae28517da1e49425bed099b33c8e ]]
+          [[ "$(git rev-parse HEAD^)" == 47206b19a784658c6d58b27d09b359693a46dac1 && "$(git rev-parse HEAD^1^{tree})" == 9b45438dd64bff1d85d7a1de6d0c7511b77889a1 ]]
+          [[ "$(git rev-parse HEAD^^)" == bab9cc1ba2e443a3818d1aa4e31aa797e68d4836 && "$(git rev-parse HEAD^^^)" == b75839d03deb3d5b4d7d506ec7720eb7aae1977c && "$(git rev-parse HEAD^^^^)" == 971769fbe3b1ae28517da1e49425bed099b33c8e ]]
+          [[ "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" == "$(printf '%s\n' .github/workflows/acceptance-v1410.yml ci/v1410/d033/{stage_prepare.py,test_stage_evidence.py,test_contract.py,STAGE-REVIEW.md} | LC_ALL=C sort)" ]]
+          [[ -z "$(git status --porcelain)" ]]
           python3 ci/v1410/d033/test_contract.py
-          python3 ci/v1410/d033/prepare.py "$RUNNER_TEMP/d033-stock.sh"
-          bash -n "$RUNNER_TEMP/d033-stock.sh"
-      - name: Actual disposable stock platform single-scope source review
+          python3 ci/v1410/d033/test_stage_evidence.py
+          python3 ci/v1410/d033/stage_prepare.py "$RUNNER_TEMP/d033-stage.sh"
+          bash -n "$RUNNER_TEMP/d033-stage.sh"
+      - name: Actual disposable stock platform single-scope stage diagnostic
         run: |
           set -euo pipefail
+          umask 077
           export TP819_LAB_DIR="$RUNNER_TEMP/$TP819_PROJECT/stack"
           export TP819_EVIDENCE="$RUNNER_TEMP/$TP819_PROJECT/evidence"
+          console=$(mktemp -d "$RUNNER_TEMP/d033-stage-console.XXXXXX")
+          trap 'rm -rf -- "$console"' EXIT
           rc=0
-          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" "GITHUB_REF=$GITHUB_REF" "GITHUB_EVENT_NAME=$GITHUB_EVENT_NAME" "GITHUB_SHA=$GITHUB_SHA" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_D033_KIND=$TP819_D033_KIND" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash "$RUNNER_TEMP/d033-stock.sh" || rc=$?
-          if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
-            sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"
+          # Do not inherit secrets or emit any raw inner console, including failures.
+          sudo env -i "PATH=$PATH" HOME=/root "GITHUB_ACTIONS=$GITHUB_ACTIONS" "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" "GITHUB_REF=$GITHUB_REF" "GITHUB_EVENT_NAME=$GITHUB_EVENT_NAME" "GITHUB_SHA=$GITHUB_SHA" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_D033_KIND=$TP819_D033_KIND" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash "$RUNNER_TEMP/d033-stage.sh" >"$console/run.log" 2>&1 || rc=$?
+          # The original stock receipt is private too; publish only its second,
+          # explicitly allowlisted derivative. No raw receipt or logs attached.
+          public="$RUNNER_TEMP/$TP819_PROJECT-stage-evidence"
+          mkdir -m 700 "$public"
+          if sudo env -i "PATH=$PATH" HOME=/root python3 ci/v1410/d033/stage_prepare.py --sanitize "$TP819_EVIDENCE/acceptance.txt" >"$public/acceptance.tmp" 2>/dev/null; then
+            mv "$public/acceptance.tmp" "$public/acceptance.txt"
+          else
+            rm -f "$public/acceptance.tmp"
+            printf '%s\n' 'FAIL diagnostic receipt unavailable' >"$public/acceptance.txt"
+            rc=1
           fi
+          if grep -qx 'FAIL diagnostic receipt unavailable' "$public/acceptance.txt"; then rc=1; fi
+          sudo rm -rf -- "$TP819_EVIDENCE" > /dev/null 2>&1 || true
+          printf 'STAGE diagnostic completed (exit=%d); filtered receipt only\n' "$rc"
           exit "$rc"
-      - name: Sanitized acceptance evidence (even on failure)
+      - name: Sanitized fixed-label evidence (even on failure)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: D033-national-v104-stock-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/tp819-ci-${{ github.run_id }}-${{ github.run_attempt }}/evidence/acceptance.txt
+          name: D033-national-v104-stage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tp819-ci-${{ github.run_id }}-${{ github.run_attempt }}-stage-evidence/acceptance.txt
           if-no-files-found: warn
           retention-days: 14
