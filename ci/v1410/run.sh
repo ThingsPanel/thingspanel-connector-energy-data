@@ -6,16 +6,16 @@ umask 077
 [[ "$(id -u)" == 0 ]]
 [[ "$TP819_PROJECT" =~ ^tp819-ci-[0-9]+-[0-9]+$ ]]
 [[ "$TP819_LAB_DIR" == "$RUNNER_TEMP/$TP819_PROJECT/stack" && "$TP819_EVIDENCE" == "$RUNNER_TEMP/$TP819_PROJECT/evidence" ]]
-RAW_ONLY=0
-case "${TP819_RAW_PACKAGE_ONLY:-false}" in
-  true)
-    RAW_ONLY=1
-    [[ "${TP819_CANDIDATE_REF:-}" =~ ^ghcr\.io/thingspanel/thingspanel-connector-energy-data@sha256:[0-9a-f]{64}$ ]]
-    [[ "${TP819_CANDIDATE_CONFIG:-}" =~ ^sha256:[0-9a-f]{64}$ && "${TP819_CANDIDATE_APP_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]
-    ;;
-  false|'') ;;
+# Exact manual artifact verification only; no source build or mutable tag fallback.
+[[ "${GITHUB_REPOSITORY:-}" == ThingsPanel/thingspanel-connector-energy-data && "${GITHUB_REF:-}" == refs/heads/tp819/p014-v105-packaged-d033-smoke && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+case "${TP819_LANE:-}" in
+  raw) RAW_ONLY=1; export TP819_RAW_PACKAGE_ONLY=true ;;
+  reviewed|national|region13|RG41) RAW_ONLY=0; export TP819_RAW_PACKAGE_ONLY=false ;;
   *) exit 1 ;;
 esac
+[[ "${TP819_AMD64_CHILD:-}" =~ ^sha256:[0-9a-f]{64}$ ]]
+export TP819_CANDIDATE_REF="ghcr.io/thingspanel/thingspanel-connector-energy-data@$TP819_AMD64_CHILD"
+export PYTHONPATH="$PWD/ci/v1410"
 REPO=$(pwd -P)
 CI="$REPO/ci/v1410"
 BASE=$(dirname "$TP819_LAB_DIR")
@@ -24,6 +24,7 @@ mkdir -m 700 -p "$TP819_LAB_DIR" "$TP819_EVIDENCE" "$BASE/private"
 E="$TP819_EVIDENCE/acceptance.txt"
 : > "$E"
 STAGE=initialization
+printf "%s\n" "PASS P014 startup isolated package lane" >> "$E"
 note(){ printf '%s\n' "$*" | tee -a "$E"; }
 step(){ STAGE="$1"; shift; note "START $STAGE"; "$@" > "$BASE/private/$STAGE.log" 2>&1; note "PASS $STAGE"; }
 finish(){
@@ -54,7 +55,10 @@ PYDIAG
 }
 trap finish EXIT
 note "P014 real platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
-note "source $(git rev-parse HEAD)"
+STAGE=combined-exact-package-preflight
+python3 "$CI/verify_combined_package.py" >> "$E" 2> "$BASE/private/package-preflight.log"
+note "PASS $STAGE"
+note "test source $(git rev-parse HEAD)"
 note "installer v1.4.10 commit a2c8b50b8caea78b704056494ee2a0445151c03b (frontend 1.4.10; backend/encore/broker 1.4.9)"
 # codeload gzip bytes can differ across regions; verify the actual immutable Git
 # object and release tag, then archive just the verified tree.
@@ -145,32 +149,29 @@ mkdir -m 700 "$BASE/private/cert" "$BASE/private/lab-image"
 mkdir -m 755 "$BASE/private/fixture"
 step fixture-ca openssl req -x509 -newkey rsa:2048 -nodes -keyout "$BASE/private/cert/ca.key" -out "$BASE/private/lab-image/ca.crt" -days 2 -subj /CN=TP819-P014-CI-Only
 step fixture-csr openssl req -newkey rsa:2048 -nodes -keyout "$BASE/private/fixture/server.key" -out "$BASE/private/cert/server.csr" -subj /CN=172.31.219.240
-printf 'subjectAltName=IP:172.31.219.240,DNS:www.calendrier-tempo.fr\nextendedKeyUsage=serverAuth\n' > "$BASE/private/cert/server.ext"
+if [[ "$TP819_LANE" == reviewed ]]; then
+  printf 'subjectAltName=IP:172.31.219.240,DNS:www.calendrier-tempo.fr,DNS:api.energidataservice.dk,DNS:api.energy-charts.info\nextendedKeyUsage=serverAuth\n' > "$BASE/private/cert/server.ext"
+else
+  printf 'subjectAltName=DNS:api.carbonintensity.org.uk\nextendedKeyUsage=serverAuth\n' > "$BASE/private/cert/server.ext"
+fi
 step fixture-cert openssl x509 -req -in "$BASE/private/cert/server.csr" -CA "$BASE/private/lab-image/ca.crt" -CAkey "$BASE/private/cert/ca.key" -CAserial "$BASE/private/cert/ca.srl" -CAcreateserial -out "$BASE/private/fixture/server.crt" -days 2 -extfile "$BASE/private/cert/server.ext"
 # Read permissions are limited by the private outer directory and isolated
 # read-only fixture mount. No private key enters the build context.
 chmod 444 "$BASE/private/fixture/"{server.key,server.crt}
 printf '{"anchor":%s,"phase":"baseline"}\n' "$(( $(date +%s)-60 ))" > "$BASE/private/fixture/state.json"
 chmod 444 "$BASE/private/fixture/state.json"
+printf invalid > "$BASE/private/fixture/reviewed-phase"
+chmod 444 "$BASE/private/fixture/reviewed-phase"
 fi
-# Packaged mode uses the exact root-reviewed AMD64 child/config/app.
-# Source-only testing remains available unchanged for prior branches.
-PACKAGED=0
-if [[ -n "${TP819_CANDIDATE_REF:-}" || -n "${TP819_CANDIDATE_CONFIG:-}" || -n "${TP819_CANDIDATE_APP_SHA256:-}" ]]; then
-  STAGE=verify-package-inputs
-  [[ "$TP819_CANDIDATE_REF" =~ ^ghcr\.io/thingspanel/thingspanel-connector-energy-data@sha256:[0-9a-f]{64}$ ]]
-  [[ "$TP819_CANDIDATE_CONFIG" =~ ^sha256:[0-9a-f]{64}$ && "$TP819_CANDIDATE_APP_SHA256" =~ ^[0-9a-f]{64}$ ]]
-  PACKAGED=1
-  step pull-exact-p014-candidate docker pull --platform linux/amd64 "$TP819_CANDIDATE_REF"
-  STAGE=verify-exact-package
-  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Id}}')" == "$TP819_CANDIDATE_CONFIG" ]]
-  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
-  [[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Config.User}}')" == 65534:65534 ]]
-  docker tag "$TP819_CANDIDATE_REF" "$TP819_PROJECT-p014:base"
-  note "PASS exact immutable P014 packaged candidate $TP819_CANDIDATE_REF config $TP819_CANDIDATE_CONFIG (test-only CA derivative follows)"
-else
-  step build-production-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p014:base" "$REPO"
-fi
+# Insist on exact approved child bytes; never compile the runtime in this lane.
+PACKAGED=1
+step pull-exact-p014-candidate docker pull --platform linux/amd64 "$TP819_CANDIDATE_REF"
+STAGE=verify-exact-package
+[[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Id}}')" == "$TP819_CANDIDATE_CONFIG" ]]
+[[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
+[[ "$(docker image inspect "$TP819_CANDIDATE_REF" --format '{{.Config.User}}')" == 65534:65534 ]]
+docker tag "$TP819_CANDIDATE_REF" "$TP819_PROJECT-p014:base"
+note "PASS exact immutable P014 packaged candidate $TP819_CANDIDATE_REF config $TP819_CANDIDATE_CONFIG"
 STAGE=base-app-proof
 BASE_CID=$(docker create "$TP819_PROJECT-p014:base")
 [[ "$BASE_CID" =~ ^[0-9a-f]{64}$ ]]
@@ -178,7 +179,7 @@ docker cp "$BASE_CID:/app" "$BASE/private/base-app.bin"
 docker rm "$BASE_CID" >/dev/null
 APP_SHA=$(sha256sum "$BASE/private/base-app.bin" | awk '{print $1}')
 [[ "$APP_SHA" =~ ^[0-9a-f]{64}$ ]]
-if ((PACKAGED)); then [[ "$APP_SHA" == "$TP819_CANDIDATE_APP_SHA256" ]]; fi
+[[ "$APP_SHA" == "$TP819_CANDIDATE_APP_SHA256" ]]
 if ((RAW_ONLY)); then
   # No fixture CA, no simulator, no provider requests or access records.
   [[ "$PACKAGED" == 1 ]]
@@ -218,19 +219,28 @@ step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pu
 python3 - "$CI/catalog-entry.json" "$BASE/private/catalog-entry.json" "$IMAGE" "$PACKAGED" <<'PY'
 import json,sys
 p=json.load(open(sys.argv[1])); p['image_id']=sys.argv[3]
-if sys.argv[4]=='1':
-    p['version']='1.0.2'
-    p['env']=['SERVICE_SYNC_INTERVAL=10s' if e.startswith('SERVICE_SYNC_INTERVAL=') else e for e in p['env']]
+assert sys.argv[4]=='1'
+import os
+p['version']=os.environ['TP819_CANDIDATE_VERSION']
+assert p['version']=='1.0.5'
+p['env']=['SERVICE_SYNC_INTERVAL=10s' if e.startswith('SERVICE_SYNC_INTERVAL=') else e for e in p['env']]
 json.dump(p,open(sys.argv[2],'w'))
 PY
 step lab-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/private/trust/lab-only-key.pem" --out "$BASE/private/catalog" --version "$TP819_PROJECT" --plugin-file "$BASE/private/catalog-entry.json"
 step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/lab-only-root.pem" --catalog "$BASE/private/catalog/plugin-catalog.json"
 if ((!RAW_ONLY)); then
 # Simulator has no exposed port; P014's egress allowlist is this one /32 fixture.
+if [[ "$TP819_LANE" == reviewed ]]; then
 step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./lab/simulator' -- "$REPO" "$BASE/private/simulator"
 # Container runs nonroot, so make only binary and synthetic fixture directory readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
-step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --network-alias www.calendrier-tempo.fr --env P014_TEMPO_FIXTURE_ADDR=:443 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture,target=/fixture,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --network-alias www.calendrier-tempo.fr --network-alias api.energidataservice.dk --network-alias api.energy-charts.info --env P014_TEMPO_FIXTURE_ADDR=:443 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture,target=/fixture,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+else
+step build-simulator bash -c 'cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$2" ./lab/d033-simulator' -- "$REPO" "$BASE/private/simulator"
+# Container runs nonroot, so make only binary and synthetic fixture directory readable. Mount the binary itself, not private root.
+chmod 755 "$BASE/private/simulator"
+step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --network-alias api.carbonintensity.org.uk --env TP819_D033_KIND="$TP819_LANE" --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture,target=/fixture,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+fi
 fi
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
@@ -243,21 +253,60 @@ python3 "$CI/install_evidence.py" "$BASE/private/install.log" >> "$E"
 python3 "$CI/activation_evidence.py" >> "$E"
 if ((install_rc)); then exit "$install_rc"; fi
 note 'PASS official API install state enabled; not merely a health probe'
+STAGE=packaged-running-policy
+python3 - "$IMAGE" "$APP_SHA" <<'PYPOLICY' >> "$E" 2>"$BASE/private/running-policy-identity.log"
+import json,subprocess,os,sys,re,hashlib,tempfile
+from pathlib import Path
+def cmd(*a):return subprocess.check_output(a,text=True,stderr=subprocess.DEVNULL,timeout=30)
+ledger=json.loads(cmd('docker','exec','tp-agent-'+os.environ['TP819_PROJECT'],'cat','/run/agent/state/state.json.activation'))
+cid=ledger['instances']['energy-data']['container_id'];assert re.fullmatch('[0-9a-f]{64}',cid)
+x=json.loads(cmd('docker','inspect',cid))[0]
+assert x['Id']==cid and x['Image']==sys.argv[1] and x['State']['Running'] and x['Config']['User']=='65534:65534' and x['HostConfig']['ReadonlyRootfs'] is True
+assert x['HostConfig']['PortBindings'] in (None,{})
+assert set(x['NetworkSettings']['Networks'])=={os.environ['TP819_PROJECT']+'_thingspanel_network'}
+with tempfile.TemporaryDirectory(dir=Path.cwd().parent/'private') as d:
+ p=Path(d)/'app';cmd('docker','cp',cid+':/app',str(p));assert hashlib.sha256(p.read_bytes()).hexdigest()==sys.argv[2]
+health=json.loads(cmd('docker','exec',cid,'wget','-qO-','http://127.0.0.1:9001/health'));assert health['status']=='ok' and health['serviceIdentifier']=='energy-data'
+print('PASS installed exact tested image and app bytes rootless readonly private network')
+PYPOLICY
 if ((RAW_ONLY)); then
   STAGE=raw-package-running-identity
   python3 "$CI/activation_evidence.py" --require-raw "$TP819_CANDIDATE_CONFIG" "$TP819_CANDIDATE_APP_SHA256" >> "$E" 2>"$BASE/private/raw-running-identity.log"
   note 'PASS original exact candidate stock install and health; no simulator, no provider binding, no external data access'
   exit 0
 fi
-STAGE=actual-tenant-discovery-bind
+if [[ "$TP819_LANE" != reviewed ]]; then
+export TP819_D033_KIND="$TP819_LANE"
+save_d033_diag(){
+  grep -E '^DIAG D033 '"$TP819_D033_KIND"' (current-category=(no-current|response-shape|readback-error|provenance|period-value|time|series|pass)|fixture-(accepted|rejected)-count=(zero|one|multiple|unavailable)|runtime-(publish|upstream)-warning=(seen-in-tail|not-seen-in-tail|unavailable)|mqtt-stage=not-instrumented|stock-(current|history)=(matched-rows|no-matched-rows|unavailable)|stock-online=(online|not-online|unavailable)|stock-scope=(matching-bound|not-matching|unavailable))$' "$1" >> "$E" || true
+}
+STAGE=actual-d033-bind
 note "START $STAGE"
-set +e
-python3 "$CI/bind.py" > "$BASE/private/$STAGE.log" 2>&1
-bind_rc=$?
-set -e
-grep -E '^PASS (tariff|carbon|solar|actual) (access create|external identity discovery|native model config create|real discovery and bind API)$' "$BASE/private/$STAGE.log" >> "$E" || true
-if ((bind_rc)); then exit "$bind_rc"; fi
+rc=0
+TP819_D033_IMAGE="$IMAGE" TP819_D033_APP_SHA="$APP_SHA" PYTHONPATH="$CI" python3 "$CI/d033/acceptance.py" bind > "$BASE/private/d033-bind.log" 2>&1 || rc=$?
+grep -E '^PASS D033 '"$TP819_D033_KIND"' (running exact local app and fixture DNS|tenant role|voucher form|access created|access voucher and tenant persisted|native model config|unbound access empty|external identity discovery|actual binding|bound service filter|official single scope refresh)$' "$BASE/private/d033-bind.log" >> "$E" || true
+if ((rc)); then
+  PYTHONPATH="$CI" python3 "$CI/d033/acceptance.py" diagnostics > "$BASE/private/d033-bind-diagnostics.log" 2>&1 || true
+  save_d033_diag "$BASE/private/d033-bind-diagnostics.log"
+  exit "$rc"
+fi
 note "PASS $STAGE"
+STAGE=actual-d033-readback
+note "START $STAGE"
+rc=0
+PYTHONPATH="$CI" python3 "$CI/d033/acceptance.py" readback > "$BASE/private/d033-readback.log" 2>&1 || rc=$?
+grep -E '^(PASS|FAIL) D033 '"$TP819_D033_KIND"' (bound discovery|current forecast and provenance|history current value|online|unbound discovery|unbound service filter|access deleted|single source GET)$' "$BASE/private/d033-readback.log" >> "$E" || true
+save_d033_diag "$BASE/private/d033-readback.log"
+if ((rc)); then
+  PYTHONPATH="$CI" python3 "$CI/d033/acceptance.py" diagnostics > "$BASE/private/d033-readback-diagnostics.log" 2>&1 || true
+  save_d033_diag "$BASE/private/d033-readback-diagnostics.log"
+  exit "$rc"
+fi
+note "PASS $STAGE"
+note "PASS D033 exact immutable package single-scope synthetic stock first-sequence acceptance $TP819_D033_KIND; NOT 503/recovery or real provider"
+exit 0
+fi
+[[ "$TP819_LANE" == reviewed ]]
 STAGE=actual-tempo-discovery-bind
 note "START $STAGE"
 set +e
@@ -275,16 +324,6 @@ tempo_scope_readback(){
 tempo_scope_readback before
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
 tempo_scope_readback after
-STAGE=actual-readback-unbind
-set +e
-python3 "$CI/readback.py" > "$BASE/private/readback.log" 2>&1
-readback_rc=$?
-set -e
-# Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
-grep -E '^(PASS|FAIL) (tariff|carbon|solar|actual) (bound device discovery|baseline current values|recovery current values|history baseline and recovery|online state|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
-if ((readback_rc)); then exit "$readback_rc"; fi
-note 'PASS actual-readback-unbind'
-note 'PASS four fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
 STAGE=actual-tempo-readback-unbind
 note "START $STAGE"
 set +e
@@ -295,4 +334,22 @@ grep -E '^(PASS|FAIL) (tempo-a|tempo-b) (bound device discovery|current owner ta
 if ((tempo_readback_rc)); then tempo_scope_readback failure; exit "$tempo_readback_rc"; fi
 note "PASS $STAGE"
 note 'PASS D008 two synthetic contracts: actual tenant discovery/bind/current/history/online/unbind and shared fixture feed'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'
+STAGE=actual-reviewed-discovery-bind
+note "START $STAGE"
+set +e
+python3 "$CI/reviewed_stock.py" bind > "$BASE/private/$STAGE.log" 2>&1
+reviewed_rc=$?
+set -e
+grep -E '^PASS reviewed (DNS exact isolated IP|invalid license rejected|compact FormConfig|((DK1|DK2|DE-LU) (access create|external identity discovery|native model config create|real discovery and bind API)))$' "$BASE/private/$STAGE.log" >> "$E" || true
+if ((reviewed_rc)); then exit "$reviewed_rc"; fi
+note "PASS $STAGE"
+step refresh-reviewed-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
+STAGE=actual-reviewed-readback-unbind
+set +e
+python3 "$CI/reviewed_stock.py" readback > "$BASE/private/$STAGE.log" 2>&1
+reviewed_rc=$?
+set -e
+grep -E '^PASS reviewed (DK1|DK2|DE-LU) (bound device discovery|current telemetry and provenance|history confirmed|online state|unbound device discovery)$' "$BASE/private/$STAGE.log" >> "$E" || true
+if ((reviewed_rc)); then exit "$reviewed_rc"; fi
+note "PASS $STAGE"
+note 'PASS exact combined 1.0.5 candidate existing Tempo/D012/D014 synthetic stock regression; real suppliers, hardware and formal release NOT tested'
