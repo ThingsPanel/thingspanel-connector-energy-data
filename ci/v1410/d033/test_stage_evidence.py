@@ -3,7 +3,7 @@ from unittest.mock import patch
 import stage_evidence
 from pathlib import Path
 from stage_evidence import labels,scope_membership,STAGES
-from stage_prepare import build,sanitize,CANDIDATE,CANDIDATE_TREE,PARENT,PARENT_TREE,FOLLOWUP_PATHS,WORKFLOW_PARENT,WORKFLOW_TREE,CORRECTION_PATHS
+from stage_prepare import build,sanitize,CANDIDATE,CANDIDATE_TREE,PARENT,PARENT_TREE,FOLLOWUP_PATHS,WORKFLOW_PARENT,WORKFLOW_TREE,CORRECTION_PATHS,CORRECTED,CORRECTED_TREE,LOOPBACK,LOOPBACK_TREE,LOOPBACK_PATHS,ADAPTATION_PATHS
 
 class TestStage(unittest.TestCase):
     def test_labels(self):
@@ -65,15 +65,17 @@ class TestStage(unittest.TestCase):
         with self.assertRaises(AssertionError):scope_membership(a+a,'own')
     def test_generator(self):
         script=build(Path(__file__).resolve().parents[3])
-        self.assertIn('diagnostic-logging-preflight',script)
-        self.assertIn('git -C "$REPO" show "'+CANDIDATE+':$f"',script)
+        self.assertIn('diagnostic-loopback-preflight',script)
+        self.assertIn('for f in main.go service.go d033_stage_lab.go; do git -C "$REPO" show "'+LOOPBACK+':$f"',script)
         self.assertNotIn('show "$GITHUB_SHA:$f"',script)
         self.assertIn(CANDIDATE_TREE,script)
         self.assertIn(PARENT,script)
         self.assertIn('refs/heads/tp819/p014-d033-v104-stage-review',script)
         self.assertNotIn('refs/heads/tp819/p014-d033-v104-national-smoke',script)
-        self.assertTrue(all(p in script for p in FOLLOWUP_PATHS+CORRECTION_PATHS))
+        self.assertTrue(all(p in script for p in FOLLOWUP_PATHS+CORRECTION_PATHS+LOOPBACK_PATHS+ADAPTATION_PATHS))
         self.assertIn(WORKFLOW_TREE,script)
+        self.assertIn(CORRECTED_TREE,script)
+        self.assertIn(LOOPBACK_TREE,script)
         self.assertNotIn('HEAD^^{tree}',script)
         self.assertLess(script.index('stage_evidence.py" preflight'),script.index('STAGE=actual-d033-bind'))
         self.assertNotIn('|mqtt-stage=not-instrumented|',script)
@@ -107,18 +109,84 @@ class TestStage(unittest.TestCase):
         # wrong SHA or any unexpected paths must make the test fail.
         script=build(root)
         lines=[x for x in script.splitlines() if x.startswith('[[ "$(git rev-parse HEAD)') or x.startswith('[[ "$(git diff --name-only')]
-        self.assertEqual(len(lines),4)
+        self.assertEqual(len(lines),6)
         env=dict(os.environ,GITHUB_SHA=read('HEAD'))
         subprocess.run(['bash','-e','-c','\n'.join(lines)],cwd=root,env=env,check=True)
         self.assertNotEqual(subprocess.run(['bash','-e','-c','\n'.join(lines)],cwd=root,env=dict(env,GITHUB_SHA='0'*40)).returncode,0)
+    def test_full_init_guard_and_receipt(self):
+        root=Path(__file__).resolve().parents[3]
+        prefix=build(root).split('STAGE=initialization\n',1)[0]
+        self.assertNotIn('docker ',prefix) # strictly no actual stack/host probing
+        sha=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+        with tempfile.TemporaryDirectory() as d:
+            tmp=Path(d);bin=tmp/'bin';bin.mkdir();shim=bin/'id'
+            shim.write_text('#!/bin/sh\n[ "$1" = -u ] && printf "0\\n"\n');shim.chmod(0o700)
+            script=tmp/'init.sh';script.write_text(prefix)
+            project='tp819-ci-1-1'
+            env={'PATH':str(bin)+':'+os.environ['PATH'],'HOME':'/root',
+                 'GITHUB_ACTIONS':'true','GITHUB_REPOSITORY':'ThingsPanel/thingspanel-connector-energy-data',
+                 'GITHUB_REF':'refs/heads/tp819/p014-d033-v104-stage-review','GITHUB_EVENT_NAME':'workflow_dispatch',
+                 'GITHUB_SHA':sha,'RUNNER_ENVIRONMENT':'github-hosted','RUNNER_OS':'Linux','RUNNER_ARCH':'X64',
+                 'RUNNER_TEMP':d,'TP819_PROJECT':project,'TP819_D033_KIND':'national',
+                 'TP819_LAB_DIR':str(tmp/project/'stack'),'TP819_EVIDENCE':str(tmp/project/'evidence'),
+                 'GIT_CONFIG_COUNT':'1','GIT_CONFIG_KEY_0':'safe.directory','GIT_CONFIG_VALUE_0':str(root),
+                 'GIT_TEST_ASSUME_DIFFERENT_OWNER':'1'}
+            p=subprocess.run(['bash','-e',str(script)],cwd=root,env=env,capture_output=True,text=True,check=True)
+            self.assertIn('INIT D033 receipt=pass',p.stdout)
+            self.assertEqual(sum(line.endswith('=pass') for line in p.stdout.splitlines()),16)
+            self.assertTrue((tmp/project/'evidence'/'acceptance.txt').is_file())
+            for key,value,label in [('GITHUB_SHA','0'*40,'ancestry'),('GITHUB_REF','refs/heads/main','lane'),
+                                    ('TP819_LAB_DIR',str(tmp/'unrelated'),'isolation')]:
+                p=subprocess.run(['bash','-e',str(script)],cwd=root,env=dict(env,**{key:value}),capture_output=True,text=True)
+                self.assertNotEqual(p.returncode,0)
+                self.assertIn('INIT D033 '+label+'=fail',p.stdout)
+                self.assertNotIn('INIT D033 receipt=pass',p.stdout)
+    def test_preflight_and_post_observer_gates_executable(self):
+        script=build(Path(__file__).resolve().parents[3])
+        pre='STAGE=diagnostic-loopback-preflight\n'+script.split('STAGE=diagnostic-loopback-preflight\n',1)[1].split('STAGE=actual-d033-bind\n',1)[0]
+        post='runtime_rc=0\n'+script.rsplit('runtime_rc=0\n',1)[1].split('if ((rc)); then',1)[0]
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d)/'private').mkdir()
+            # Mock the observer only; exercise exact generated shell gates.
+            setup='''set -euo pipefail
+BASE="$1"; E="$BASE/evidence"; : >"$E"; CI="/fixture-ci"; IMAGE="sha256:synthetic-image"; APP_SHA="synthetic-app"
+mode="$2"; rc="$3"
+note(){ printf '%s\n' "$*" >>"$E"; }
+python3(){
+ [[ "$TP819_D033_IMAGE" == "$IMAGE" && "$TP819_D033_APP_SHA" == "$APP_SHA" ]] || return 17
+ [[ "$1" == "$CI/d033/stage_evidence.py" && "$2" == "$4" ]] || return 18
+ # Private logs must never be emitted as receipt lines.
+ printf '%s\n' "PRIVATE-PAYLOAD"
+ case "$mode" in
+ ok) printf '%s\n' 'STAGE D033 runtime startup=seen' ;;
+ unavailable) printf '%s\n' 'STAGE D033 runtime observer=unavailable'; return 2 ;;
+ missing) : ;;
+ esac
+}
+'''
+            setup=setup.replace('mode="$2"; rc="$3"','mode="$2"; rc="$3"; EXPECT="$4"').replace('"$2" == "$4"','"$2" == "$EXPECT"')
+            for mode in ('ok','unavailable','missing'):
+                p=subprocess.run(['bash','-c',setup+pre+'\nprintf "bind-reached\\n"','test',d,mode,'0','preflight'],capture_output=True,text=True)
+                ev=(Path(d)/'evidence').read_text()
+                self.assertNotIn('PRIVATE-PAYLOAD',ev)
+                self.assertEqual(p.returncode==0,mode=='ok')
+                self.assertEqual('bind-reached' in p.stdout,mode=='ok')
+                self.assertIn('STAGE D033 preflight '+('startup=seen' if mode=='ok' else 'observer=unavailable'),ev)
+                for initial in (0,4):
+                    p=subprocess.run(['bash','-c',setup+post+'\nexit "$rc"','test',d,mode,str(initial),'runtime'],capture_output=True,text=True)
+                    ev=(Path(d)/'evidence').read_text()
+                    self.assertNotIn('PRIVATE-PAYLOAD',ev)
+                    self.assertEqual(p.returncode==0,mode=='ok' and initial==0)
+                    if initial==4:self.assertEqual(p.returncode,4)
+                    self.assertIn('STAGE D033 runtime '+('startup=seen' if mode=='ok' else 'observer=unavailable'),ev)
     def test_final_receipt_strict_allowlist(self):
-        good=['STAGE D033 runtime startup=seen',
+        good=['STAGE D033 preflight startup=seen','STAGE D033 preflight observer=unavailable','STAGE D033 runtime startup=seen',
               'STAGE D033 before protocol=absent',
               'STAGE D033 after broker-owner-epoch=changed',
               'STAGE D033 runtime telemetry-puback=seen',
               'DIAG D033 national stock-current=no-matched-rows',
               'FAIL actual-d033-readback exit=1 (private logs withheld; no later acceptance gates claimed)']
-        bad=['STAGE D033 runtime startup=seen PRIVATE-TOKEN',
+        bad=['STAGE D033 preflight startup=seen PRIVATE-TOKEN','STAGE D033 runtime startup=seen PRIVATE-TOKEN',
              'STAGE D033 runtime startup=seen\tPRIVATE-TOKEN',
              'STAGE D033 after mount=PRIVATE-TOKEN',
              'STAGE D033 after device-id=private',
@@ -133,7 +201,7 @@ class TestStage(unittest.TestCase):
                      'refs/heads/tp819/p014-d033-v104-stage-review',
                      'ubuntu-24.04','RUNNER_ENVIRONMENT','github-hosted',
                      'permissions:\n  contents: read','persist-credentials: false',
-                     CANDIDATE,CANDIDATE_TREE,WORKFLOW_PARENT,WORKFLOW_TREE,'git diff --name-only HEAD^ HEAD',
+                     CANDIDATE,CANDIDATE_TREE,WORKFLOW_PARENT,WORKFLOW_TREE,CORRECTED,CORRECTED_TREE,LOOPBACK,LOOPBACK_TREE,'git diff --name-only HEAD^ HEAD',
                      'sudo env -i','>"$console/run.log" 2>&1',
                      '--sanitize "$TP819_EVIDENCE/acceptance.txt"',
                      '-stage-evidence/acceptance.txt','INIT D033 receipt=pass','INIT D033 observer=unavailable',"trap 'rm -rf -- \"$console\"' EXIT"):
