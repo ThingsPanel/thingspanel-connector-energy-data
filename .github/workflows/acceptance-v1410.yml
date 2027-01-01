@@ -37,9 +37,10 @@ jobs:
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
           [[ "$GITHUB_REPOSITORY" == ThingsPanel/thingspanel-connector-energy-data && "$GITHUB_REF" == refs/heads/tp819/p014-d033-v104-stage-review ]]
           [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git rev-parse HEAD^)" == 47206b19a784658c6d58b27d09b359693a46dac1 && "$(git rev-parse HEAD^1^{tree})" == 9b45438dd64bff1d85d7a1de6d0c7511b77889a1 ]]
-          [[ "$(git rev-parse HEAD^^)" == bab9cc1ba2e443a3818d1aa4e31aa797e68d4836 && "$(git rev-parse HEAD^^^)" == b75839d03deb3d5b4d7d506ec7720eb7aae1977c && "$(git rev-parse HEAD^^^^)" == 971769fbe3b1ae28517da1e49425bed099b33c8e ]]
-          [[ "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" == "$(printf '%s\n' .github/workflows/acceptance-v1410.yml ci/v1410/d033/{stage_prepare.py,test_stage_evidence.py,test_contract.py,STAGE-REVIEW.md} | LC_ALL=C sort)" ]]
+          [[ "$(git rev-parse HEAD^)" == 773f7e0f57ab1f2246efe715590171ccb93f965d && "$(git rev-parse 773f7e0f57ab1f2246efe715590171ccb93f965d^{tree})" == 16f04fb737e8849c00a77627348460d30b81b057 ]]
+          [[ "$(git rev-parse HEAD^^)" == 47206b19a784658c6d58b27d09b359693a46dac1 && "$(git rev-parse 47206b19a784658c6d58b27d09b359693a46dac1^{tree})" == 9b45438dd64bff1d85d7a1de6d0c7511b77889a1 ]]
+          [[ "$(git rev-parse 47206b19a784658c6d58b27d09b359693a46dac1^)" == bab9cc1ba2e443a3818d1aa4e31aa797e68d4836 && "$(git rev-parse bab9cc1ba2e443a3818d1aa4e31aa797e68d4836^{tree})" == b3954ad9c4625406b7e30cd3dba9d408d1cbe36f && "$(git rev-parse bab9cc1ba2e443a3818d1aa4e31aa797e68d4836^)" == b75839d03deb3d5b4d7d506ec7720eb7aae1977c && "$(git rev-parse b75839d03deb3d5b4d7d506ec7720eb7aae1977c^)" == 971769fbe3b1ae28517da1e49425bed099b33c8e ]]
+          [[ "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" == "$(printf '%s\n' .github/workflows/acceptance-v1410.yml ci/v1410/d033/{stage_prepare.py,test_stage_evidence.py,STAGE-REVIEW.md} | LC_ALL=C sort)" ]]
           [[ -z "$(git status --porcelain)" ]]
           python3 ci/v1410/d033/test_contract.py
           python3 ci/v1410/d033/test_stage_evidence.py
@@ -68,6 +69,13 @@ jobs:
             rc=1
           fi
           if grep -qx 'FAIL diagnostic receipt unavailable' "$public/acceptance.txt"; then rc=1; fi
+          # Strictly classify pre-receipt guards, even if the inner receipt was
+          # never created. No other inner-console lines are allowed.
+          if ! grep -E '^INIT D033 (host|uid|lane|kind|ancestry|candidate-paths|workflow-paths|correction-paths|clean|configuration|project|isolation|package-mode|receipt)=(pass|fail)$' "$console/run.log" >>"$public/acceptance.txt"; then
+            printf '%s\n' 'INIT D033 observer=unavailable' >>"$public/acceptance.txt"
+            rc=1
+          fi
+          if ! grep -qx 'INIT D033 receipt=pass' "$public/acceptance.txt"; then rc=1; fi
           sudo rm -rf -- "$TP819_EVIDENCE" > /dev/null 2>&1 || true
           printf 'STAGE diagnostic completed (exit=%d); filtered receipt only\n' "$rc"
           exit "$rc"

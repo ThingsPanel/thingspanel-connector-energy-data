@@ -7,6 +7,9 @@ PARENT='bab9cc1ba2e443a3818d1aa4e31aa797e68d4836'
 PARENT_TREE='b3954ad9c4625406b7e30cd3dba9d408d1cbe36f'
 CANDIDATE='47206b19a784658c6d58b27d09b359693a46dac1'
 CANDIDATE_TREE='9b45438dd64bff1d85d7a1de6d0c7511b77889a1'
+WORKFLOW_PARENT='773f7e0f57ab1f2246efe715590171ccb93f965d'
+WORKFLOW_TREE='16f04fb737e8849c00a77627348460d30b81b057'
+CORRECTION_PATHS=('.github/workflows/acceptance-v1410.yml','ci/v1410/d033/stage_prepare.py','ci/v1410/d033/test_stage_evidence.py','ci/v1410/d033/STAGE-REVIEW.md')
 FOLLOWUP_PATHS=('.github/workflows/acceptance-v1410.yml','ci/v1410/d033/stage_prepare.py','ci/v1410/d033/test_stage_evidence.py','ci/v1410/d033/test_contract.py','ci/v1410/d033/STAGE-REVIEW.md')
 PATCH_PATHS=('main.go','service.go','ci/v1410/d033/acceptance.py',
              'ci/v1410/d033/stage_evidence.py','ci/v1410/d033/stage_prepare.py',
@@ -15,10 +18,11 @@ def build(root):
     s=generate(root/'ci/v1410/run.sh')
     s=once(s,'refs/heads/tp819/p014-d033-v104-national-smoke','refs/heads/tp819/p014-d033-v104-stage-review')
     s=once(s,'[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == '+RUNTIME+' && "$(git rev-parse HEAD^1^{tree})" == '+RUNTIME_TREE+' && "$(git rev-parse HEAD^^)" == '+RELEASE_PARENT+' ]]',
-           '[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == '+CANDIDATE+' && "$(git rev-parse HEAD^1^{tree})" == '+CANDIDATE_TREE+' && "$(git rev-parse HEAD^^)" == '+PARENT+' && "$(git rev-parse HEAD^^{tree})" == '+PARENT_TREE+' && "$(git rev-parse HEAD^^^)" == '+RUNTIME+' && "$(git rev-parse HEAD^^^^)" == '+RELEASE_PARENT+' ]]')
+           '[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == '+WORKFLOW_PARENT+' && "$(git rev-parse '+WORKFLOW_PARENT+'^{tree})" == '+WORKFLOW_TREE+' && "$(git rev-parse '+WORKFLOW_PARENT+'^)" == '+CANDIDATE+' && "$(git rev-parse '+CANDIDATE+'^{tree})" == '+CANDIDATE_TREE+' && "$(git rev-parse '+CANDIDATE+'^)" == '+PARENT+' && "$(git rev-parse '+PARENT+'^{tree})" == '+PARENT_TREE+' && "$(git rev-parse '+PARENT+'^)" == '+RUNTIME+' && "$(git rev-parse '+RUNTIME+'^{tree})" == '+RUNTIME_TREE+' && "$(git rev-parse '+RUNTIME+'^)" == '+RELEASE_PARENT+' ]]')
     old='[[ "$(git diff --name-only '+RUNTIME+' HEAD | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in TEST_PATHS)+' | LC_ALL=C sort)" ]]'
     new='[[ "$(git diff --name-only '+PARENT+' '+CANDIDATE+' | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in PATCH_PATHS)+' | LC_ALL=C sort)" ]]\n'
-    new+='[[ "$(git diff --name-only '+CANDIDATE+' HEAD | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in FOLLOWUP_PATHS)+' | LC_ALL=C sort)" ]]'
+    new+='[[ "$(git diff --name-only '+CANDIDATE+' '+WORKFLOW_PARENT+' | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in FOLLOWUP_PATHS)+' | LC_ALL=C sort)" ]]\n'
+    new+='[[ "$(git diff --name-only '+WORKFLOW_PARENT+' HEAD | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in CORRECTION_PATHS)+' | LC_ALL=C sort)" ]]'
     s=once(s,old,new)
     line='git -C "$REPO" archive --format=tar '+RUNTIME+' | tar -xf - -C "$BASE/private/runtime-source"'
     s=once(s,line,line+'\n# Diagnostic overlay: only reviewed source files; not a release executable.\nfor f in main.go service.go; do git -C "$REPO" show "'+CANDIDATE+':$f" > "$BASE/private/runtime-source/$f"; done')
@@ -41,6 +45,27 @@ grep -E '^STAGE D033 runtime ((startup|sample-mapped|sample-unavailable|publish-
     s=once(s,'save_d033_diag "$BASE/private/d033-bind-diagnostics.log"','save_d033_diag "$BASE/private/d033-bind-diagnostics.log"\n'+runtime)
     s=once(s,'PASS D033 exact source single-scope synthetic stock first-sequence acceptance','PASS D033 diagnostic-only source single-scope synthetic stock first-sequence acceptance')
     s=once(s,'|mqtt-stage=not-instrumented|','|')
+    # A guard failure occurs before the old receipt exists. Emit only fixed
+    # category markers into the private console (outer runner filters them).
+    prefix,rest=s.split('STAGE=initialization\n',1)
+    labels=('host','uid','lane','kind','ancestry','candidate-paths','workflow-paths','correction-paths','clean','configuration','project','isolation','package-mode')
+    lines=prefix.splitlines(); guards=[i for i,x in enumerate(lines) if x.startswith('[[')]
+    assert len(guards)==len(labels)-1,guards
+    tags=dict(zip(guards,labels))
+    out=[]
+    for i,x in enumerate(lines):
+        if i in tags:
+            label=tags[i]
+            out.extend(['INIT_GATE='+label,x,'printf "INIT D033 %s=pass\\n" "$INIT_GATE"'])
+        elif x=='umask 077':
+            out.extend([x,'INIT_GATE=host',r"""trap 'printf "INIT D033 %s=fail\n" "$INIT_GATE"' ERR"""])
+        elif x=='RAW_ONLY=0':
+            out.extend(['INIT_GATE=package-mode',x])
+        elif x=='REPO=$(pwd -P)':
+            out.extend(['printf "INIT D033 package-mode=pass\\n"','INIT_GATE=receipt',x])
+        else:out.append(x)
+    out.extend(['printf "INIT D033 receipt=pass\\n"','trap - ERR'])
+    s='\n'.join(out)+'\nSTAGE=initialization\n'+rest
     return s
 # Final allowlist: inherited stock evidence file does not go to the artifact
 # directly. Only fixed diagnostic statements, known stage names and validated

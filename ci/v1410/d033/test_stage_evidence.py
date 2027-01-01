@@ -1,7 +1,7 @@
 import unittest,tempfile,subprocess,os
 from pathlib import Path
 from stage_evidence import labels,scope_membership
-from stage_prepare import build,sanitize,CANDIDATE,CANDIDATE_TREE,PARENT,FOLLOWUP_PATHS
+from stage_prepare import build,sanitize,CANDIDATE,CANDIDATE_TREE,PARENT,PARENT_TREE,FOLLOWUP_PATHS,WORKFLOW_PARENT,WORKFLOW_TREE,CORRECTION_PATHS
 
 class TestStage(unittest.TestCase):
     def test_labels(self):
@@ -30,7 +30,9 @@ class TestStage(unittest.TestCase):
         self.assertIn(PARENT,script)
         self.assertIn('refs/heads/tp819/p014-d033-v104-stage-review',script)
         self.assertNotIn('refs/heads/tp819/p014-d033-v104-national-smoke',script)
-        self.assertTrue(all(p in script for p in FOLLOWUP_PATHS))
+        self.assertTrue(all(p in script for p in FOLLOWUP_PATHS+CORRECTION_PATHS))
+        self.assertIn(WORKFLOW_TREE,script)
+        self.assertNotIn('HEAD^^{tree}',script)
         self.assertLess(script.index('stage_evidence.py" preflight'),script.index('STAGE=actual-d033-bind'))
         self.assertNotIn('|mqtt-stage=not-instrumented|',script)
         self.assertEqual(script.count('STAGE=actual-d033-bind'),1)
@@ -49,6 +51,24 @@ class TestStage(unittest.TestCase):
                         ('RUNNER_ENVIRONMENT','self-hosted'),
                         ('GITHUB_EVENT_NAME','push')]:
             self.assertNotEqual(subprocess.run(['bash','-c',line],env=dict(env,**{key:val})).returncode,0)
+    def test_real_git_revision_regression(self):
+        root=Path(__file__).resolve().parents[3]
+        read=lambda ref:subprocess.check_output(['git','rev-parse',ref],cwd=root,text=True).strip()
+        self.assertEqual(read(WORKFLOW_PARENT+'^^'),PARENT)
+        # Previous generated HEAD^^{tree} resolved HEAD^1^{tree},
+        # not the stock grandparent. Reproduce against exact failed CI head.
+        self.assertEqual(read(WORKFLOW_PARENT+'^^{tree}'),CANDIDATE_TREE)
+        self.assertNotEqual(read(WORKFLOW_PARENT+'^^{tree}'),PARENT_TREE)
+        self.assertEqual(read(PARENT+'^{tree}'),PARENT_TREE)
+        # Run exact generated git guard lines against real checkout. This
+        # test is intentionally suitable only after committing the correction;
+        # wrong SHA or any unexpected paths must make the test fail.
+        script=build(root)
+        lines=[x for x in script.splitlines() if x.startswith('[[ "$(git rev-parse HEAD)') or x.startswith('[[ "$(git diff --name-only')]
+        self.assertEqual(len(lines),4)
+        env=dict(os.environ,GITHUB_SHA=read('HEAD'))
+        subprocess.run(['bash','-e','-c','\n'.join(lines)],cwd=root,env=env,check=True)
+        self.assertNotEqual(subprocess.run(['bash','-e','-c','\n'.join(lines)],cwd=root,env=dict(env,GITHUB_SHA='0'*40)).returncode,0)
     def test_final_receipt_strict_allowlist(self):
         good=['STAGE D033 runtime startup=seen',
               'STAGE D033 before protocol=absent',
@@ -71,10 +91,10 @@ class TestStage(unittest.TestCase):
                      'refs/heads/tp819/p014-d033-v104-stage-review',
                      'ubuntu-24.04','RUNNER_ENVIRONMENT','github-hosted',
                      'permissions:\n  contents: read','persist-credentials: false',
-                     CANDIDATE,CANDIDATE_TREE,'git diff --name-only HEAD^ HEAD',
+                     CANDIDATE,CANDIDATE_TREE,WORKFLOW_PARENT,WORKFLOW_TREE,'git diff --name-only HEAD^ HEAD',
                      'sudo env -i','>"$console/run.log" 2>&1',
                      '--sanitize "$TP819_EVIDENCE/acceptance.txt"',
-                     '-stage-evidence/acceptance.txt',"trap 'rm -rf -- \"$console\"' EXIT"):
+                     '-stage-evidence/acceptance.txt','INIT D033 receipt=pass','INIT D033 observer=unavailable',"trap 'rm -rf -- \"$console\"' EXIT"):
             self.assertIn(gate,w)
         for denied in ('pull_request:', 'push:', 'schedule:', 'self-hosted', 'secrets.',
                        'docker push','contents: write','packages: write','cat "$console/run.log"'):
