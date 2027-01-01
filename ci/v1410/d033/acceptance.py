@@ -3,10 +3,10 @@ from lab_api import api,init,read_private,save_private,login
 from fixture import *
 import math,os,subprocess,sys,time,urllib.error,tempfile
 kind=os.environ['TP819_D033_KIND']
-assert kind in ('region13','RG41')
+assert kind in ('national','region13','RG41')
 project=os.environ['TP819_PROJECT']
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REPOSITORY')=='ThingsPanel/thingspanel-connector-energy-data'
-assert os.environ.get('GITHUB_REF')=='refs/heads/tp819/p014-d033-v104-scoped-smoke' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
+assert os.environ.get('GITHUB_REF')=='refs/heads/tp819/p014-d033-v104-combined-uninstrumented-smoke' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
 assert os.environ.get('RUNNER_OS')=='Linux' and os.environ.get('RUNNER_ARCH')=='X64' and os.getuid()==0
 assert re.fullmatch(r'tp819-ci-[0-9]+-[0-9]+',project)
 assert Path.cwd().resolve()==Path(os.environ['RUNNER_TEMP'])/project/'stack'==Path(os.environ['TP819_LAB_DIR'])

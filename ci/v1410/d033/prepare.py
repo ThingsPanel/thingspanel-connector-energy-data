@@ -1,10 +1,13 @@
 """Derive test-only stock script from exact prior P014 stock harness. Offline generation only."""
-import hashlib,pathlib,sys
+import hashlib,pathlib,sys,re
 HERE=pathlib.Path(__file__).resolve().parent
 ROOT=HERE.parents[2]
 RUNTIME='b75839d03deb3d5b4d7d506ec7720eb7aae1977c'
 RUNTIME_TREE='51e66d96065d3365d51d90d30259e5b938dd4cc4'
 RELEASE_PARENT='971769fbe3b1ae28517da1e49425bed099b33c8e'
+SCOPED_PARENT='a59bf9bde4b164e10b5cdbc174c5c97df6cd63f4'
+SCOPED_TREE='19efe005877aeb55fa89283433f469db5acde42f'
+COMBINED_PATHS=('.github/workflows/acceptance-v1410.yml','ci/v1410/d033/README.md','ci/v1410/d033/acceptance.py','ci/v1410/d033/prepare.py','ci/v1410/d033/test_contract.py')
 BASE_RUN='056a03a2bcd331889258a55c440a9ef5a94b5e6847133a137cd5ff115626105f'
 BASE_DOCKERFILE='0215b3f023bc2add4161aa69c63ea7f6c3819c024c881958ee7369f5f81e403a'
 TEST_PATHS=(
@@ -26,10 +29,11 @@ def generate(run: pathlib.Path):
     s=raw.decode().split('STAGE=actual-tenant-discovery-bind')[0]
     assert s.endswith('fi\n')
     guard=(
-        '[[ "${GITHUB_REPOSITORY:-}" == ThingsPanel/thingspanel-connector-energy-data && "${GITHUB_REF:-}" == refs/heads/tp819/p014-d033-v104-scoped-smoke && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]\n'
-        '[[ "${TP819_D033_KIND:-}" =~ ^(region13|RG41)$ ]]\n'
-        '[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == '+RUNTIME+' && "$(git rev-parse HEAD^1^{tree})" == '+RUNTIME_TREE+' && "$(git rev-parse HEAD^^)" == '+RELEASE_PARENT+' ]]\n'
-        '[[ "$(git diff --name-only '+RUNTIME+' HEAD | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in TEST_PATHS)+' | LC_ALL=C sort)" ]]\n'
+        '[[ "${GITHUB_REPOSITORY:-}" == ThingsPanel/thingspanel-connector-energy-data && "${GITHUB_REF:-}" == refs/heads/tp819/p014-d033-v104-combined-uninstrumented-smoke && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]\n'
+        '[[ "${TP819_D033_KIND:-}" =~ ^(national|region13|RG41)$ ]]\n'
+        '[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == '+SCOPED_PARENT+' && "$(git rev-parse '+SCOPED_PARENT+'^{tree})" == '+SCOPED_TREE+' && "$(git rev-parse '+SCOPED_PARENT+'^)" == '+RUNTIME+' && "$(git rev-parse '+RUNTIME+'^{tree})" == '+RUNTIME_TREE+' && "$(git rev-parse '+RUNTIME+'^)" == '+RELEASE_PARENT+' ]]\n'
+        '[[ "$(git diff --name-only '+RUNTIME+' '+SCOPED_PARENT+ ' | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in TEST_PATHS)+' | LC_ALL=C sort)" ]]\n'
+        '[[ "$(git diff --name-only '+SCOPED_PARENT+' HEAD | LC_ALL=C sort)" == "$(printf "%s\\n" '+' '.join(repr(x) for x in COMBINED_PATHS)+' | LC_ALL=C sort)" ]]\n'
         '[[ -z "$(git status --porcelain)" ]]\n'
         '[[ -z "${TP819_CANDIDATE_REF:-}${TP819_CANDIDATE_CONFIG:-}${TP819_CANDIDATE_APP_SHA256:-}" && "${TP819_RAW_PACKAGE_ONLY:-false}" == false ]]'
     )
@@ -94,7 +98,56 @@ note "PASS $STAGE"
 note "PASS D033 exact source single-scope synthetic stock first-sequence acceptance $TP819_D033_KIND; NOT 503/recovery or real provider"
 '''
     assert s.count('STAGE=actual-d033-bind')==1 and 'STAGE=actual-tempo' not in s and 'STAGE=actual-tenant-discovery-bind' not in s
-    return s
+    prefix,rest=s.split('STAGE=initialization\n',1)
+    # Exact fixed pre-receipt guard categories, no raw/private log export.
+    labels=('host','uid','lane','kind','ancestry','scoped-paths','combined-paths','clean','configuration','project','isolation')
+    lines=prefix.splitlines();guards=[i for i,x in enumerate(lines) if x.startswith('[[')]
+    assert len(guards)==len(labels),guards
+    tags=dict(zip(guards,labels));out=[]
+    for i,x in enumerate(lines):
+        if i in tags:
+            label=tags[i]
+            out.extend(['INIT_GATE='+label,x,'printf "INIT D033 %s=pass\\n" "$INIT_GATE"'])
+        elif x=='umask 077':
+            out.extend([x,'INIT_GATE=host',r"""trap 'printf "INIT D033 %s=fail\n" "$INIT_GATE"' ERR"""])
+        elif x=='RAW_ONLY=0':out.extend(['INIT_GATE=package-mode',x])
+        elif x=='REPO=$(pwd -P)':out.extend(['printf "INIT D033 package-mode=pass\\n"','INIT_GATE=receipt',x])
+        else:out.append(x)
+    out.extend(['printf "INIT D033 receipt=pass\\n"','trap - ERR'])
+    return '\n'.join(out)+'\nSTAGE=initialization\n'+rest
+
+# The prior stock harness receipt is private. Only these full-line static
+# categories from the exact lane may leave the disposable runner.
+_STAGES=('initialization','release-source','fetch-official-release','release-commit',
+ 'prepare-isolated-stack','native-prepare','compose-isolation','native-private-file-ownership',
+ 'pull-official-images','native-bootstrap','start-official-stack','verify-official-platform',
+ 'platform-version','official-agent-verification','official-signed-catalog','official-catalog-pin',
+ 'official-agent-download','official-agent-checksum','prepare-synthetic-tls','fixture-ca','fixture-csr',
+ 'fixture-cert','exact-source-build','build-production-image','base-app-proof','build-local-image',
+ 'verify-test-ca-app-identity','image-policy','lab-signing-key','lab-public-root','lab-sign-catalog',
+ 'lab-verify-catalog','build-simulator','start-simulator','start-official-agent','actual-install',
+ 'actual-d033-bind','actual-d033-readback')
+def sanitize(kind,text):
+    assert kind in ('national','region13','RG41')
+    scope=re.escape(kind)
+    diag=r'DIAG D033 '+scope+r' (current-category=(no-current|response-shape|readback-error|provenance|period-value|time|series|pass)|fixture-(accepted|rejected)-count=(zero|one|multiple|unavailable)|mqtt-stage=not-instrumented|stock-(current|history)=(matched-rows|no-matched-rows|unavailable)|stock-online=(online|not-online|unavailable)|stock-scope=(matching-bound|not-matching|unavailable))'
+    gate=r'(PASS|FAIL) D033 '+scope+r' (running exact local app and fixture DNS|tenant role|voucher form|access created|access voucher and tenant persisted|native model config|unbound access empty|external identity discovery|actual binding|bound service filter|official single scope refresh|bound discovery|current forecast and provenance|history current value|online|unbound discovery|unbound service filter|access deleted|single source GET)'
+    allowed=tuple(re.compile(x) for x in (diag,gate,
+        r'(START|PASS) ('+'|'.join(_STAGES)+')',
+        r'FAIL ('+'|'.join(_STAGES)+r') exit=[0-9]{1,3} \(private logs withheld; no later acceptance gates claimed\)',
+        r'source [0-9a-f]{40}',
+        r'runtime source '+RUNTIME+r' tree '+RUNTIME_TREE,
+        r'PASS fixture CA derived image retains exact base app SHA256 [0-9a-f]{64}; not release image',
+        r'PASS local image sha256:[0-9a-f]{64} linux/amd64; no labels/volumes/onbuild',
+        r'PASS pinned release tag/commit a2c8b50b8caea78b704056494ee2a0445151c03b',
+        r'PASS runtime exact source archive and previously verified 1.0.4 Dockerfile base index digests; local candidate build only',
+        r'PASS D033 exact source single-scope synthetic stock first-sequence acceptance '+scope+r'; NOT 503/recovery or real provider'))
+    return '\n'.join(line for line in text.splitlines() if any(p.fullmatch(line) for p in allowed))
 if __name__=='__main__':
-    assert len(sys.argv)==2
-    pathlib.Path(sys.argv[1]).write_text(generate(ROOT/'ci/v1410/run.sh'))
+    if len(sys.argv)==4 and sys.argv[1]=='--sanitize':
+        try:result=sanitize(sys.argv[2],pathlib.Path(sys.argv[3]).read_text())
+        except (OSError,UnicodeError):result=''
+        print(result or 'FAIL exact source receipt unavailable')
+    else:
+        assert len(sys.argv)==2
+        pathlib.Path(sys.argv[1]).write_text(generate(ROOT/'ci/v1410/run.sh'))

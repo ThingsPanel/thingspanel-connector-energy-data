@@ -1,10 +1,10 @@
 """Offline contract tests: never execute the hosted-runner harness."""
-import ast,json,pathlib,unittest,sys,subprocess,tempfile
+import ast,json,pathlib,unittest,sys,subprocess,tempfile,os
 from unittest.mock import Mock,call
 HERE=pathlib.Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from fixture import *
-from prepare import generate,BASE_RUN,TEST_PATHS,RUNTIME,RUNTIME_TREE,RELEASE_PARENT
+from prepare import generate,sanitize,BASE_RUN,TEST_PATHS,RUNTIME,RUNTIME_TREE,RELEASE_PARENT,SCOPED_PARENT,SCOPED_TREE,COMBINED_PATHS
 class Contract(unittest.TestCase):
     def test_all_vouchers(self):
         ids=set()
@@ -105,7 +105,7 @@ class Contract(unittest.TestCase):
         path=HERE/'acceptance.py';tree=ast.parse(path.read_text())
         f=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='diagnostics']
         self.assertEqual(len(f),1)
-        for kind in ('region13','RG41'):
+        for kind in ('national','region13','RG41'):
             with self.subTest(kind=kind):
                 ids=['12345678-1234-1234-1234-123456789ab'+c for c in 'cdef']
                 aid,did,pid,uid=ids;tid='1234abcd';v=voucher(kind);opaque=object()
@@ -133,9 +133,9 @@ class Contract(unittest.TestCase):
         reducer=script[script.index('save_d033_diag(){'):script.index('STAGE=actual-d033-bind')]
         with tempfile.TemporaryDirectory() as td:
             p=pathlib.Path(td);src=p/'raw';out=p/'receipt'
-            for kind,foreign in (('region13','RG41'),('RG41','region13')):
+            for kind,foreign in (('national','region13'),('region13','RG41'),('RG41','national')):
                 valid='DIAG D033 '+kind+' fixture-accepted-count=one'
-                src.write_text('\n'.join((valid,'DIAG D033 '+foreign+' fixture-accepted-count=one','DIAG D033 national fixture-accepted-count=one','DIAG D033 '+kind+' fixture-accepted-count=one private-dummy','DIAG D033 '+kind+' mqtt-stage=CONNECT','private-dummy'))+'\n')
+                src.write_text('\n'.join((valid,'DIAG D033 '+foreign+' fixture-accepted-count=one','DIAG D033 '+kind+' fixture-accepted-count=one private-dummy','DIAG D033 '+kind+' mqtt-stage=CONNECT','private-dummy'))+'\n')
                 out.write_text('')
                 subprocess.run(['bash','-c',reducer+'\nTP819_D033_KIND="$1"; E="$2"; save_d033_diag "$3"','filter',kind,str(out),str(src)],check=True)
                 self.assertEqual(out.read_text(),valid+'\n')
@@ -148,16 +148,28 @@ class Contract(unittest.TestCase):
         self.assertIn(RUNTIME_TREE,script)
         self.assertIn(RELEASE_PARENT,script)
         self.assertTrue(all(p in script for p in TEST_PATHS))
-        self.assertIn('[[ "${TP819_D033_KIND:-}" =~ ^(region13|RG41)$ ]]',script)
+        self.assertIn('[[ "${TP819_D033_KIND:-}" =~ ^(national|region13|RG41)$ ]]',script)
         self.assertIn('save_d033_diag',script)
         self.assertIn('mqtt-stage=not-instrumented',script)
         self.assertIn("git status --porcelain",script)
         self.assertNotIn('docker pull --platform linux/amd64 "$TP819_CANDIDATE_REF"',script)
         workflow=(root/'.github/workflows/acceptance-v1410.yml').read_text()
         self.assertIn('TP819_D033_KIND: ${{ matrix.kind }}',workflow)
-        self.assertIn('refs/heads/tp819/p014-d033-v104-scoped-smoke',workflow)
+        self.assertIn('refs/heads/tp819/p014-d033-v104-combined-uninstrumented-smoke',workflow)
         self.assertIn('ubuntu-24.04',workflow)
-        self.assertIn('kind: [region13, RG41]',workflow)
+        self.assertIn('kind: [national, region13, RG41]',workflow)
+        self.assertIn('max-parallel: 1',workflow)
+        self.assertIn('github.event.repository.private == false',workflow)
+        self.assertIn('sudo env -i',workflow)
+        self.assertIn('--sanitize "$TP819_D033_KIND"',workflow)
+        self.assertIn('-exact-stock-evidence/acceptance.txt',workflow)
+        self.assertIn(SCOPED_PARENT,workflow)
+        self.assertIn(SCOPED_TREE,workflow)
+        self.assertTrue(all(p in script for p in COMBINED_PATHS))
+        self.assertNotIn('d033_stage_lab.go',script)
+        self.assertNotIn('stage_evidence.py',script)
+        self.assertNotIn('git -C "$REPO" show',script)
+        self.assertNotIn('HEAD^^{tree}',script)
         self.assertIn('fail-fast: false',workflow)
         self.assertIn('name: D033-${{ matrix.kind }}-v104-stock-',workflow)
         self.assertIn('permissions:\n  contents: read',workflow)
@@ -172,4 +184,51 @@ class Contract(unittest.TestCase):
             subprocess.run(['bash','-n',str(p)],check=True)
             f=pathlib.Path(td)/'drift.sh';f.write_bytes((root/'ci/v1410/run.sh').read_bytes()+b'\n')
             with self.assertRaises(AssertionError):generate(f)
+    def test_final_receipt_scope_isolation(self):
+        for kind,foreign in (('national','region13'),('region13','RG41'),('RG41','national')):
+            good=['runtime source '+RUNTIME+' tree '+RUNTIME_TREE,
+                  'PASS D033 '+kind+' current forecast and provenance',
+                  'PASS D033 '+kind+' single source GET',
+                  'DIAG D033 '+kind+' fixture-accepted-count=one',
+                  'PASS D033 exact source single-scope synthetic stock first-sequence acceptance '+kind+'; NOT 503/recovery or real provider']
+            bad=['PASS D033 '+foreign+' single source GET',
+                 'DIAG D033 '+foreign+' fixture-accepted-count=one',
+                 'DIAG D033 '+kind+' fixture-accepted-count=one private-dummy',
+                 'STAGE D033 runtime startup=seen',
+                 'DIAG D033 '+kind+' runtime-publish-warning=not-seen-in-tail',
+                 'private-dummy']
+            self.assertEqual(sanitize(kind,'\n'.join(good+bad)),'\n'.join(good))
+    def test_exact_guard_and_scope_selection(self):
+        root=HERE.parents[2]
+        script=generate(root/'ci/v1410/run.sh')
+        prefix=script.split('STAGE=initialization\n',1)[0]
+        self.assertNotIn('docker ',prefix)
+        sha=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+        with tempfile.TemporaryDirectory() as d:
+            tmp=pathlib.Path(d);bin=tmp/'bin';bin.mkdir();shim=bin/'id'
+            shim.write_text('#!/bin/sh\n[ "$1" = -u ] && printf "0\\n"\n');shim.chmod(0o700)
+            f=tmp/'init.sh';f.write_text(prefix)
+            # Each scope uses an independent project on its disposable runner.
+            for i,kind in enumerate(('national','region13','RG41'),1):
+                project='tp819-ci-1-'+str(i)
+                env={'PATH':str(bin)+':'+os.environ['PATH'],'HOME':'/root',
+                     'GITHUB_ACTIONS':'true','GITHUB_REPOSITORY':'ThingsPanel/thingspanel-connector-energy-data',
+                     'GITHUB_REF':'refs/heads/tp819/p014-d033-v104-combined-uninstrumented-smoke',
+                     'GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_SHA':sha,
+                     'RUNNER_ENVIRONMENT':'github-hosted','RUNNER_OS':'Linux','RUNNER_ARCH':'X64',
+                     'RUNNER_TEMP':d,'TP819_PROJECT':project,'TP819_D033_KIND':kind,
+                     'TP819_LAB_DIR':str(tmp/project/'stack'),'TP819_EVIDENCE':str(tmp/project/'evidence'),
+                     'GIT_CONFIG_COUNT':'1','GIT_CONFIG_KEY_0':'safe.directory','GIT_CONFIG_VALUE_0':str(root),
+                     'GIT_TEST_ASSUME_DIFFERENT_OWNER':'1'}
+                p=subprocess.run(['bash','-e',str(f)],cwd=root,env=env,capture_output=True,text=True,check=True)
+                self.assertEqual(sum(line.endswith('=pass') for line in p.stdout.splitlines()),13)
+                self.assertIn('INIT D033 receipt=pass',p.stdout)
+                self.assertTrue((tmp/project/'evidence'/'acceptance.txt').is_file())
+            for key,value,label in [('GITHUB_SHA','0'*40,'ancestry'),('GITHUB_REF','refs/heads/main','lane'),
+                                    ('TP819_D033_KIND','foreign','kind'),
+                                    ('TP819_LAB_DIR',str(tmp/'unrelated'),'isolation')]:
+                p=subprocess.run(['bash','-e',str(f)],cwd=root,env=dict(env,**{key:value}),capture_output=True,text=True)
+                self.assertNotEqual(p.returncode,0)
+                self.assertIn('INIT D033 '+label+'=fail',p.stdout)
+                self.assertNotIn('INIT D033 receipt=pass',p.stdout)
 if __name__=='__main__':unittest.main()
