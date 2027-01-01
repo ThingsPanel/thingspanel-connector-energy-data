@@ -1,12 +1,13 @@
 """Single authorized synthetic source on disposable stock Linux, actual tenant API."""
 from lab_api import api,init,read_private,save_private,login
 from fixture import *
+from stage_evidence import emit_scope
 import math,os,subprocess,sys,time,urllib.error,tempfile
 kind=os.environ['TP819_D033_KIND']
 assert kind=='national'
 project=os.environ['TP819_PROJECT']
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REPOSITORY')=='ThingsPanel/thingspanel-connector-energy-data'
-assert os.environ.get('GITHUB_REF')=='refs/heads/tp819/p014-d033-v104-national-smoke' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
+assert os.environ.get('GITHUB_REF')=='refs/heads/tp819/p014-d033-v104-stage-review' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
 assert os.environ.get('RUNNER_OS')=='Linux' and os.environ.get('RUNNER_ARCH')=='X64' and os.getuid()==0
 assert re.fullmatch(r'tp819-ci-[0-9]+-[0-9]+',project)
 assert Path.cwd().resolve()==Path(os.environ['RUNNER_TEMP'])/project/'stack'==Path(os.environ['TP819_LAB_DIR'])
@@ -150,8 +151,10 @@ def bind():
     device_page(devices(tenant,aid),did);passed('bound service filter')
     access_page(accesses(tenant,pid),tid,pid,aid,v)
     save_private('d033-bound.json',{'started':started,'voucher':v,'access_id':aid,'device_id':did,'plugin_id':pid,'tenant_id':tid,'user_id':uid,'kind':kind})
+    emit_scope('before',did)
     subprocess.run(['python3','tools/scope_sync.py','once','--stack-dir',os.getcwd()],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     passed('official single scope refresh')
+    emit_scope('after',did)
 
 def readback():
     _,tenant=init();st=read_private('d033-bound.json')

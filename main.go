@@ -40,6 +40,7 @@ func main() {
 		}
 		return
 	}
+	slog.Info("D033STAGE startup") // disposable diagnostic build only
 	h := newHandler(info)
 	h.allowedCIDRs = allowed
 	server := sdk.NewServer(info, h)

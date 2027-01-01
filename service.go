@@ -574,6 +574,12 @@ func (h *handler) runJob(ctx context.Context, j pollJob) {
 				b.lastSeq = seq
 				b.tempoRetryAt = time.Time{}
 				b.nesoRetryAt = time.Time{}
+				if online {
+					d033Stage(j.cfg, "sample-mapped")
+				} else {
+					d033Stage(j.cfg, "sample-unavailable")
+				}
+				d033Stage(j.cfg, "publish-enter")
 				if err := h.publishLocked(entry.id, b, payload, online); err != nil {
 					if freshTempoCurrent && errors.Is(err, errMQTTBeforeSend) && b.tempoRetryCount < len(tempoConnectRetryDelays) {
 						b.tempoRetryAt = time.Now().Add(tempoConnectRetryDelays[b.tempoRetryCount])
@@ -601,6 +607,7 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 		return h.publishOverride(id, b.token, payload, online)
 	}
 	if h.info.MQTTBroker == "" || b.token == "" {
+		d033Stage(b.config, "broker-or-token-missing")
 		return errors.New("MQTT unavailable")
 	}
 	if b.client == nil || !b.client.IsConnected() {
@@ -615,9 +622,17 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 			opts.SetProtocolVersion(4)
 		}
 		c := mqtt.NewClient(opts)
+		d033Stage(b.config, "connect-attempt")
 		tok := c.Connect()
 		completed := tok.WaitTimeout(6 * time.Second)
 		if !completed || tok.Error() != nil {
+			if !completed {
+				d033Stage(b.config, "connect-timeout")
+			} else if errors.Is(tok.Error(), packets.ErrorRefusedNotAuthorised) {
+				d033Stage(b.config, "connect-not-authorized")
+			} else {
+				d033Stage(b.config, "connect-failed")
+			}
 			if b.config.RollingFromUTC {
 				var connectErr error
 				if completed {
@@ -629,14 +644,31 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 			c.Disconnect(100)
 			return errMQTTBeforeSend
 		}
+		d033Stage(b.config, "connect-ok")
 		b.client = c
 	}
 	send := func(topic string, msg []byte) error {
+		telemetry := topic == "devices/telemetry"
+		if telemetry {
+			d033Stage(b.config, "telemetry-send")
+		} else {
+			d033Stage(b.config, "status-send")
+		}
 		t := b.client.Publish(topic, 1, false, msg)
 		if !t.WaitTimeout(5*time.Second) || t.Error() != nil {
+			if telemetry {
+				d033Stage(b.config, "telemetry-uncertain")
+			} else {
+				d033Stage(b.config, "status-uncertain")
+			}
 			b.client.Disconnect(100)
 			b.client = nil
 			return errors.New("MQTT publish failed")
+		}
+		if telemetry {
+			d033Stage(b.config, "telemetry-puback")
+		} else {
+			d033Stage(b.config, "status-puback")
 		}
 		return nil
 	}
@@ -652,4 +684,11 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 		status = []byte("1")
 	}
 	return send("devices/status/"+id, status)
+}
+
+// Diagnostic build only. Static labels, no payloads or identities.
+func d033Stage(c energyConfig, label string) {
+	if c.RollingFromUTC && c.ProviderID == "neso" && c.SourceID == "neso-gb-national" {
+		slog.Info("D033STAGE " + label)
+	}
 }
